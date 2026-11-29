@@ -52,9 +52,10 @@ PY
 }
 stop() { kill "$(cat "$work/pid")" 2>/dev/null; rm -f "$work/port"; }
 bin="$work/bin"
+host="$PATH"
 run() { # key, extra args… ; stdin is /dev/null, so there is no terminal
     key=$1; shift
-    PATH="$bin:$PATH" timeout 120 sh "$script" enrol "$key" --management-url https://nb.example \
+    PATH="$bin:$host" timeout 120 sh "$script" enrol "$key" --management-url https://nb.example \
         --core-url "http://127.0.0.1:$(cat "$work/port")" "$@" < /dev/null > "$work/out" 2>&1
 }
 check() { # name, expected exit (0 or 1), netbird ran (yes/no), text
@@ -101,8 +102,25 @@ serve usable; run 'k"}x' --yes; check $? "not a key" 1 no "does not look like a 
 [ -s "$work/asked" ] && { echo "FAIL  a malformed key was sent"; fails=$((fails+1)); }
 stop
 
-# No netbird: a sudo that writes down what it was asked, and "installs" the
-# binary into this directory rather than /usr/local/bin.
+# No netbird: the host's own tools, every one but a netbird, so that a host
+# that runs one (Atlas, a peer of the operator's NetBird mesh since 22
+# November 2026) still has none on PATH here. Appending the host's PATH found
+# its /usr/bin/netbird first, and the cases below then read "netbird ran".
+nonb="$work/host-without-netbird"; mkdir -p "$nonb"
+old_ifs=$IFS; IFS=:
+for d in $PATH; do
+    [ -d "$d" ] || continue
+    for f in "$d"/*; do
+        n=${f##*/}
+        [ "$n" = netbird ] || [ -e "$nonb/$n" ] || [ ! -x "$f" ] || ln -s "$f" "$nonb/$n"
+    done
+done
+IFS=$old_ifs
+[ ! -e "$nonb/netbird" ] && PATH="$nonb" command -v sh >/dev/null && PATH="$nonb" command -v curl >/dev/null \
+    || { echo "FAIL  the host's tools without a netbird could not be put together"; exit 1; }
+host="$nonb"
+# And a sudo that writes down what it was asked, and "installs" the binary
+# into this directory rather than /usr/local/bin.
 mkdir -p "$work/bare"
 cat > "$work/bare/sudo" <<SH
 #!/bin/sh
