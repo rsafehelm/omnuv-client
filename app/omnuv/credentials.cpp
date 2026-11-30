@@ -1,6 +1,7 @@
 #include "credentials.h"
 
 #include <QDir>
+#include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
 #include <QLoggingCategory>
@@ -16,6 +17,23 @@
 #include <windows.h>
 #include <wincred.h>
 #endif
+
+void OmnuvCredentials::setSettingsIdentity()
+{
+    QString organization = QStringLiteral("Omnuv");
+    QString domain = QStringLiteral("omnuv.com");
+#ifdef OMNUV_CREDENTIALS_TESTING
+    // The driver may supply a label or a path. A digest is a safe registry,
+    // plist and INI component and also isolates organization-wide fallbacks.
+    const auto scope = QString::fromLatin1(QCryptographicHash::hash(
+        qgetenv("OMNUV_CREDENTIAL_TEST_DIR"), QCryptographicHash::Sha256).toHex());
+    organization += QStringLiteral("-test-") + scope;
+    domain = QStringLiteral("test-") + scope + QStringLiteral(".omnuv.com");
+#endif
+    QCoreApplication::setOrganizationName(organization);
+    QCoreApplication::setOrganizationDomain(domain);
+    QCoreApplication::setApplicationName(QStringLiteral("OmnuvClient"));
+}
 
 namespace {
 
