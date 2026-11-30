@@ -29,7 +29,7 @@ Atlas, client head `a0d7acd5`, Omnuv TODO at `14d53f63`. All four sections of th
 | R19 | Low | 4009 | The Windows and macOS rig builds have historical native evidence. Accepting the original specific upstream artifacts still requires launching those builds on their own systems (lab-windows-install.yml and lab-macos.yml). |
 | R20 | Low | 4021 | OmnuvView uses the selected instance's stream_app for direct Play. It opens the separate app grid when the user chooses an app or Core has supplied no app. The older single-entry-grid finding has been superseded. |
 | R21 | Medium | 4031 | The tray, residency, estate and local status are implemented. The widget definition of done includes first install, browser approval, closing the window and connecting from the Windows tray. This needs lab-client-journey.yml and a prepared streaming target. |
-| R22 | Medium | 4115 | macOS terminal release inputs, enabled distribution and the lab instructions span the release runner and omnuv. |
+| R22 | Medium | 4115 | The terminal build needs a macOS SDK, Rust target and native run. omnuv owns docs/lab-macos.md and release-runner policy. An Atlas cross-compile would not establish a working native release download. |
 | R23 | Medium | 4217 | The MSI staging script separates portable.dat, but standard Windows log selection still points at the temporary directory. Verify the installed log directory and portable behavior. |
 | R24 | High | 4232 | The client displays Core-supplied prices. Audit buyer request paths, including the terminal, and distinguish estimates from authority. |
 | R25 | Medium | 4331 | Project creation is a Core/console flow. Check whether the desktop owns a create response and can join from it. |
