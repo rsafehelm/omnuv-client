@@ -246,7 +246,9 @@ func (t *tunnel) startLocked(mgmt, key string, record *membershipRecord) error {
 		}
 	}
 	host, _ := os.Hostname()
-	opts := netbird.Options{DeviceName: host, ManagementURL: mgmt, ConfigPath: configPath, StatePath: statePath, NoUserspace: true}
+	// Match the 1240-byte overlay MTU measured over the relay.
+	mtu := uint16(1240)
+	opts := netbird.Options{MTU: &mtu, DeviceName: host, ManagementURL: mgmt, ConfigPath: configPath, StatePath: statePath, NoUserspace: true}
 	if key != "" {
 		opts.SetupKey = key
 	} else {
@@ -386,6 +388,11 @@ func classify(err error) error {
 		return nil
 	}
 	text := strings.ToLower(err.Error())
+	// NetBird answers a spent/unknown key with NotFound or PreconditionFailed.
+	// Keep the wire spelling that older desktop clients already recognize.
+	if strings.HasSuffix(text, "setup key is invalid") {
+		return fmt.Errorf("unauthorized: invalid setup-key: %w", err)
+	}
 	for _, phrase := range []string{
 		"invalid setup-key",
 		"no sso information",

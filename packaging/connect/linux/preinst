@@ -14,13 +14,24 @@
 set -e
 case "$1" in
     install|upgrade)
-        if dpkg-query -W -f '${Status}' netbird 2>/dev/null | grep -q ' ok installed'; then
+        running=no
+        if pgrep -x netbird >/dev/null; then
+            running=yes
+        elif [ "$?" -ne 1 ]; then
+            echo "omnuv-connect: could not check for a running NetBird." >&2
+            exit 1
+        fi
+        root=${ONV_ROOT:-}
+        if command -v netbird >/dev/null 2>&1 || [ "$running" = yes ] ||
+           [ -x "$root/usr/local/bin/netbird" ] || [ -x "$root/usr/local/sbin/netbird" ] ||
+           [ -f "$root/etc/systemd/system/netbird.service" ] ||
+           dpkg-query -W -f '${Status}' netbird 2>/dev/null | grep -q ' ok installed'; then
             # Written by the Omnuv image bake (bake-overlay.sh), and by
             # nothing else: the marketplace names what it creates `onv`.
             if [ -f "${ONV_ROOT:-}/etc/apt/sources.list.d/onv-netbird.list" ]; then
                 echo "omnuv-connect: this is a machine you rent from Omnuv, and it is already on your private network. Omnuv Connect is for your own devices: install it on your laptop or desktop instead." >&2
             else
-                echo "omnuv-connect: netbird is installed on this device. Omnuv Connect brings its own network agent, and the two would fight over this device's network. Remove netbird first (sudo apt remove netbird), then install Omnuv Connect again." >&2
+                echo "omnuv-connect: netbird is installed on this device. Omnuv Connect brings its own network agent, and the two would fight over this device's network. Use a device without NetBird for Omnuv Connect." >&2
             fi
             exit 1
         fi

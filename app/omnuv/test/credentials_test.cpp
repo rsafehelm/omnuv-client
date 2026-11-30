@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QSettings>
 #include <QtTest>
 
 namespace {
@@ -29,6 +30,28 @@ private slots:
         m_directory.reset(new QTemporaryDir);
         QVERIFY(m_directory->isValid());
         qputenv("OMNUV_CREDENTIAL_TEST_DIR", m_directory->path().toUtf8());
+    }
+
+    void settingsFollowTheCredentialScope() {
+        // The test uses the same INI backend portable mode selects, in a scratch root.
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_directory->path());
+        QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, m_directory->path());
+        QSettings real(QStringLiteral("Omnuv"), QStringLiteral("OmnuvClient"));
+        real.setValue("account", "real");
+        real.sync();
+        const auto scopeA = m_directory->path().toUtf8();
+        OmnuvCredentials::setSettingsIdentity();
+        QVERIFY(!QSettings().contains("account"));
+        QSettings().setValue("account", "A");
+        qputenv("OMNUV_CREDENTIAL_TEST_DIR", scopeA + "/other");
+        OmnuvCredentials::setSettingsIdentity();
+        QVERIFY(!QSettings().contains("account"));
+        QSettings().setValue("account", "B");
+        qputenv("OMNUV_CREDENTIAL_TEST_DIR", scopeA);
+        OmnuvCredentials::setSettingsIdentity();
+        QCOMPARE(QSettings().value("account").toString(), QString("A"));
+        QCOMPARE(real.value("account").toString(), QString("real"));
     }
 
     // The origin is the key, so two spellings of one Core must be one key and

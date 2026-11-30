@@ -316,6 +316,7 @@ void OmnuvTunnel::poll()
     const auto real = m_request.target<QString (*)(const QString&)>();
     if (!real || *real != &request) {
         check();
+        emit polled();
         return;
     }
     if (m_pollInFlight) return;
@@ -330,6 +331,7 @@ void OmnuvTunnel::poll()
             self->m_pollInFlight = false;
             if (self->m_generation != generation) return;
             self->apply(polled);
+            emit self->polled();
         }, Qt::QueuedConnection);
     });
 }
@@ -406,14 +408,15 @@ void OmnuvTunnel::apply(const Polled& polled)
         // "no longer a member" sent people looking for a revocation.
         const bool spentKey = refused && why.contains(QLatin1String("setup-key"), Qt::CaseInsensitive);
 
-        if (m_busy && !m_waitingForKey) setOperationError(why.isEmpty() ? tr("This device could not join your network.") : why);
+        const QString message = spentKey ? tr("That network key was already used or has expired. Join again for a new one.")
+                              : refused ? tr("This device is no longer a member of your network.")
+                              : why.isEmpty() ? tr("This device could not join your network.") : why;
+        if (m_busy && !m_waitingForKey) {
+            if (refused) qWarning().noquote() << "omnuv: tunnel refused enrollment:" << why;
+            setOperationError(message);
+        }
         // The state first, then busy — see the Running branch above.
-        set(true, omnuv::Reading::Fail,
-            why.isEmpty() ? tr("This device could not join your network.")
-                          : (spentKey ? tr("That network key was already used or has expired. Join again for a new one.")
-                             : refused ? tr("This device is no longer a member of your network.")
-                                       : why),
-            QString());
+        set(true, omnuv::Reading::Fail, message, QString());
         if (!m_waitingForKey) setBusy(false);
 
         return;
@@ -524,9 +527,11 @@ void OmnuvTunnel::enrolMembership(const QString& managementUrl, const QString& s
     check();
 }
 
-bool OmnuvTunnel::stopMembership(const QJsonObject& membership)
+bool OmnuvTunnel::stopMembership(const QJsonObject& membership, const QString& observedRevision)
 {
     if (!readMembership()) { giveUp(tr("The network service cannot verify the enrollment to stop.")); return false; }
+    // An asynchronous Core answer applies only to the revision we asked about.
+    if (!observedRevision.isEmpty() && (m_membership != membership || m_membershipRevision != observedRevision)) return false;
     if (m_membership != membership) return true; // Another membership is never stopped.
     const auto reply = m_request(membershipCommand(QStringLiteral("stop-v1"),
         {{"membership", membership}, {"expected_revision", m_membershipRevision}}));

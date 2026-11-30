@@ -384,7 +384,7 @@ func (t *tunnel) machineStartLocked(join *machineJoin) error {
 			}
 			return
 		}
-		err = machineRefusal(err)
+		err = classify(err)
 		refused := strings.HasPrefix(err.Error(), "unauthorized:")
 		t.state, t.lastError = stateFailed, err.Error()
 		t.machineFailures++
@@ -410,27 +410,6 @@ func (t *tunnel) machineStartLocked(join *machineJoin) error {
 		log.Printf("onv-tunnel: machine: start failed (refused=%t): %v", refused, err)
 	}()
 	return nil
-}
-
-// **What the overlay says to a key it will not take**, measured against
-// NetBird 0.78.1's own management server (e2e/machine, 4 October 2026): a
-// spent, revoked, expired or unknown setup key is `NotFound` (or, racing
-// another registration, `PreconditionFailed`) "couldn't add peer: setup key
-// is invalid" (management/server/peer.go:713, 717, 923) - not the
-// PermissionDenied classify() was written for, so it read as a retry, and
-// NetBird's own Login had already retried it for two minutes. For a machine
-// it is final: the key goes, and the machine waits for a new one.
-//
-// Not added to classify() itself: a device's app reads "unauthorized:" as
-// "no longer a member" unless the sentence says "setup-key"
-// (app/omnuv/tunnel.cpp), so the device half is queued, not changed here.
-func machineRefusal(err error) error {
-	err = classify(err)
-	if err != nil && !strings.HasPrefix(err.Error(), "unauthorized:") &&
-		strings.Contains(strings.ToLower(err.Error()), "setup key is invalid") {
-		return fmt.Errorf("unauthorized: %w", err)
-	}
-	return err
 }
 
 func writeJSONAtomic(path string, value any) error {

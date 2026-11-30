@@ -53,6 +53,7 @@
 #include "omnuv/appearance.h"
 #include "omnuv/devqml.h"
 #include "omnuv/settingsmove.h"
+#include "omnuv/credentials.h"
 #include "omnuv/deeplink.h"
 #include "omnuv/omnuvsession.h"
 #include <QMessageBox>
@@ -447,15 +448,13 @@ int main(int argc, char *argv[])
     // said "Moonlight" and whose settings lived under upstream's key. A fork
     // may rename itself; upstream's copyright, licence and credit are
     // untouched and the About box still names them.
-    QCoreApplication::setOrganizationName("Omnuv");
     // Omnuv's own domain since 25 September 2026: on macOS this names the
     // settings, com.omnuv.OmnuvClient. It was upstream's, moonlight-stream.com;
     // the settings kept there are moved once, below (omnuv/settingsmove.h).
     // Not omnuv.dev: Qt reverses only suffixes it knows, and made that one
     // com.omnuv-dev (measured on rig 9101).
-    QCoreApplication::setOrganizationDomain("omnuv.com");
-    QCoreApplication::setApplicationName("OmnuvClient");
-#ifdef Q_OS_DARWIN
+    OmnuvCredentials::setSettingsIdentity();
+#if defined(Q_OS_DARWIN) && !defined(OMNUV_CREDENTIALS_TESTING)
     {
         QSettings upstream(QStringLiteral("moonlight-stream.com"), QStringLiteral("OmnuvClient"));
         QSettings own;
@@ -501,6 +500,8 @@ int main(int argc, char *argv[])
         if (s_LoggerFile->open(QIODevice::WriteOnly | QIODevice::Text)) {
             QTextStream(stderr) << "Redirecting log output to " << s_LoggerFile->fileName() << Qt::endl;
             s_LoggerStream.setDevice(s_LoggerFile);
+        } else {
+            QTextStream(stderr) << "Cannot open log " << s_LoggerFile->fileName() << ": " << s_LoggerFile->errorString() << Qt::endl;
         }
     }
 #endif

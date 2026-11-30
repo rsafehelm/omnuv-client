@@ -495,6 +495,8 @@ private:
     void leaveNetwork(bool askCore);
     void updateNetworkScope();
     void observeEnrollment();
+    bool m_membershipCheckDue = false, m_membershipReadPending = false;
+    void reconcileNetworkMembership();
     QJsonObject networkScope() const;
     QJsonObject pendingEnrollment() const;
     OmnuvEnrollmentJournal m_enrollmentJournal {qEnvironmentVariableIsSet("OMNUV_FIXTURE_URL")};

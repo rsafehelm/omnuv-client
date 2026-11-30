@@ -204,6 +204,11 @@ OmnuvSession::OmnuvSession(QObject* parent)
     }
 
     // The tunnel asks for a key only when the device has never enrolled.
+    connect(m_tunnel, &OmnuvTunnel::polled, this, [this]() {
+        if (!m_membershipCheckDue) return;
+        m_membershipCheckDue = false;
+        reconcileNetworkMembership();
+    });
     connect(m_tunnel, &OmnuvTunnel::needsKey, this, &OmnuvSession::fetchDeviceKey);
     connect(m_tunnel, &OmnuvTunnel::changed, this, &OmnuvSession::observeEnrollment);
     connect(m_tunnel, &OmnuvTunnel::observationExpired, this, [this]() { ++m_enrollmentRequest; });
@@ -959,6 +964,10 @@ void OmnuvSession::refresh(bool everything)
         return;
     }
 
+    // Also observe the service while the window is closed. A hidden view
+    // does not poll, and its last observation could predate a new enrollment.
+    m_membershipCheckDue = true;
+    m_tunnel->poll();
     registerStreamCertificate();
 
     // The estate follows the same tick, and only while somebody can see it:
@@ -1143,6 +1152,46 @@ bool OmnuvSession::launchTerminal(const QString& target, const QString& alias)
     }
     return false;
 #endif
+}
+
+// Core's network device list is complete and excludes revoked devices. Only a
+// successful, readable list can establish absence. The service compares the
+// captured revision under its own lock before stopping that specific peer.
+void OmnuvSession::reconcileNetworkMembership()
+{
+    if (m_membershipReadPending || m_tunnel->busy() || !m_tunnel->connected()
+        || !m_tunnel->membershipVerified() || !m_tunnel->membershipMatches(networkScope())) return;
+    const auto member = m_tunnel->membership();
+    const auto revision = m_tunnel->membershipRevision();
+    const auto context = m_context, operation = m_enrollmentRequest;
+    const auto network = QUrl::toPercentEncoding(member.value("network_id").toString());
+    auto reply = m_net.get(request(QStringLiteral("/v1/networks/%1/devices").arg(QString::fromLatin1(network)), true));
+    m_membershipReadPending = true;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, member, revision, context, operation]() {
+        reply->deleteLater();
+        m_membershipReadPending = false;
+        if (context != m_context || operation != m_enrollmentRequest || m_tunnel->busy()) return;
+        const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (reply->error() != QNetworkReply::NoError || status != 200) {
+            qWarning() << "omnuv: could not verify network membership:" << status << reply->errorString();
+            return;
+        }
+        QJsonParseError error;
+        const auto document = QJsonDocument::fromJson(reply->readAll(), &error);
+        if (!document.isArray()) {
+            qWarning() << "omnuv: expected a network device list:" << error.errorString();
+            return;
+        }
+        for (const auto row : document.array()) {
+            if (!nonemptyString(row.toObject(), "id")) {
+                qWarning() << "omnuv: network device list contains an entry without an id";
+                return;
+            }
+            if (row.toObject().value("id") == member.value("device_id")) return;
+        }
+        if (m_tunnel->stopMembership(member, revision))
+            m_tunnel->giveUp(tr("Omnuv no longer lists this device on its network. Its tunnel was stopped."));
+    });
 }
 
 QJsonObject OmnuvSession::networkScope() const

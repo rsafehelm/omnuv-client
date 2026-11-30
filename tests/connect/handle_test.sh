@@ -69,11 +69,12 @@ run "omnuv://open?instance=$id"; st=$?
 if [ $st -eq 1 ] && [ "$(called)" = "OmnuvClient [open-instance] [$id] " ]; then echo "ok    open refused by the app"; else echo "FAIL  open refused by the app: $st $(called)"; fails=$((fails+1)); fi
 unset FAKE_OPEN
 
-# What older links send, by name, still accepted (bundled client absent).
+# Older links stream by name through the packaged client.
+opens   'omnuv://stream?host=gpu-1-ab12cd34.internal&app=Desktop' 'OmnuvClient [stream] [gpu-1-ab12cd34.internal] [Desktop]'
+opens   'omnuv://stream?host=rig.internal'                          'OmnuvClient [stream] [rig.internal]'
+opens   'omnuv://stream?host=rig.internal&app=Steam%20Big%20Picture' 'OmnuvClient [stream] [rig.internal] [Steam Big Picture]'
 OMNUV_CONNECT_CLIENT=/nonexistent; export OMNUV_CONNECT_CLIENT
-opens   'omnuv://stream?host=gpu-1-ab12cd34.internal&app=Desktop' 'moonlight [stream] [gpu-1-ab12cd34.internal] [Desktop]'
-opens   'omnuv://stream?host=rig.internal'                          'moonlight [stream] [rig.internal]'
-opens   'omnuv://stream?host=rig.internal&app=Steam%20Big%20Picture' 'moonlight [stream] [rig.internal] [Steam Big Picture]'
+refuses 'omnuv://stream?host=rig.internal'                          'full Omnuv Connect package'
 refuses "omnuv://open?instance=$id"                                 'needs the Omnuv app'
 OMNUV_CONNECT_CLIENT="$work/bin/OmnuvClient"; export OMNUV_CONNECT_CLIENT
 opens   "omnuv://ssh?instance=$id&host=web-1.internal&user=omnuv"   "x-terminal-emulator [-e] [ssh] [-oHostKeyAlias=omnuv-$id] [omnuv@web-1.internal]"

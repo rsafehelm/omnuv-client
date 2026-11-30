@@ -37,6 +37,9 @@
 // (`legacyOwner`): a token is never guessed into a Core it was not issued by.
 namespace OmnuvCredentials
 {
+    // Set the QSettings identity before constructing any default QSettings.
+    void setSettingsIdentity();
+
     // The origin a token is keyed by: scheme and host lower-cased, a default
     // port dropped, no path, query, fragment or user info. Empty for an
     // address that is not http(s) with a host.

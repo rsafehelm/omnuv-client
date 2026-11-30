@@ -63,8 +63,10 @@ install -m 0755 "$daemon" "$root/Library/Application Support/Omnuv/onvtunneld"
 install -m 0644 "$here/dev.omnuv.tunnel.plist" "$root/Library/LaunchDaemons/dev.omnuv.tunnel.plist"
 install -m 0755 "$connect" "$root/usr/local/bin/omnuv-connect"
 
+install -m 0755 "$here/check-netbird" "$work/scripts/check-netbird"
 cat > "$work/scripts/preinstall" <<'PRE'
 #!/bin/sh
+"$(dirname "$0")/check-netbird" || exit 1
 # An earlier version's daemon stops before its files are replaced.
 launchctl bootout system/dev.omnuv.tunnel 2>/dev/null || true
 # The earlier package's link-only bundle claimed omnuv:// too, and two

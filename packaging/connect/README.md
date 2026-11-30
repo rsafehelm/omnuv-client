@@ -1,14 +1,13 @@
 # Omnuv Connect
 
-One command that joins a device to a buyer's private network. It installs the
-tunnel client if it is missing, joins with the key from the console, and
-optionally installs the game streaming client.
+Omnuv Connect joins a device to a buyer's private network using the packaged
+Omnuv client and tunnel service. The full package includes the streaming client.
 
 On Linux and macOS, the shell command:
 
 ```
 omnuv-connect enrol                  join the private network (asks for the key)
-omnuv-connect enrol --gaming         and install the game streaming client
+omnuv-connect enrol --gaming         join (older spelling, streaming is included)
 omnuv-connect status                 is it connected?
 omnuv-connect leave                  disconnect this device
 ```
@@ -24,10 +23,8 @@ macOS, in a Yes/No window on Windows (the installer's enrol shows the same
 window). `--yes` / `-Yes` skips the question, not the check. A key Core did not
 issue, one already used, and no answer from Core each stop the enrol (H3).
 
-On Linux and macOS the tunnel client is one pinned release, netbird 0.78.1 (the
-one the Windows tunnel is built from), and its tarball is checked against a
-SHA-256 written in the script before anything is unpacked (H11). Moving to a
-newer netbird is a change to the script, not a different download.
+A standalone shell wrapper requires the full Omnuv Connect package before it
+can enrol, check status or disconnect. These commands only control Omnuv's service.
 
 ## The `omnuv://` links
 

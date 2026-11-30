@@ -1,4 +1,7 @@
 #include "path.h"
+#ifdef Q_OS_WIN
+#include "omnuv/logdirectory.h"
+#endif
 
 #include <QtDebug>
 #include <QDir>
@@ -118,6 +121,8 @@ void Path::initialize(bool portable)
         // On macOS, $TMPDIR is some random folder under /var/folders/ that nobody can
         // easily find, so use the system's global tmp directory instead.
         s_LogDir = "/tmp";
+#elif defined(Q_OS_WIN)
+        s_LogDir = omnuvInstalledLogDir();
 #else
         s_LogDir = QDir::tempPath();
 #endif

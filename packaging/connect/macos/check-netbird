@@ -1,0 +1,12 @@
+#!/bin/sh
+# Installer's PATH may exclude Homebrew, including the Apple silicon prefix.
+root=${ONV_ROOT:-}
+if command -v netbird >/dev/null 2>&1 ||
+   [ -x "$root/opt/homebrew/bin/netbird" ] || [ -x "$root/usr/local/bin/netbird" ] ||
+   [ -e "$root/Library/LaunchDaemons/netbird.plist" ] ||
+   [ -d "$root/Applications/NetBird.app" ]; then
+    echo "Omnuv Connect cannot install alongside an existing NetBird on this device." >&2
+    exit 1
+fi
+pgrep -x netbird >/dev/null && { echo "NetBird is already running on this device." >&2; exit 1; }
+case $? in 1) exit 0 ;; *) echo "Could not check for a running NetBird." >&2; exit 1 ;; esac
