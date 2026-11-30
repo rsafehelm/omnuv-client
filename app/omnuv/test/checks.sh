@@ -1093,6 +1093,9 @@ sh tests/connect/enrol_test.sh
 
 step "The .deb refuses in words where netbird already holds the network"
 sh packaging/connect/linux/preinst_test.sh
+sh packaging/connect/macos/check-netbird_test.sh
+node packaging/connect/nsis/netbird-check_test.js
+python3 packaging/connect/nsis/netbird-install_test.py
 
 step "The .deb records whoever installed it as the tunnel's owner"
 sh packaging/connect/linux/postinst_test.sh

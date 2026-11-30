@@ -49,6 +49,14 @@ SetCompressor /SOLID lzma
 !define CLIENT_MSI_UPGRADE "8F1F46C3D34CA864EA29A7D62A26C22E"
 
 Function .onInit
+  InitPluginsDir
+  File /oname=$PLUGINSDIR\netbird-check.js "netbird-check.js"
+  nsExec::ExecToLog '"$SYSDIR\cscript.exe" //nologo "$PLUGINSDIR\netbird-check.js"'
+  Pop $0
+  ${If} $0 != 0
+    MessageBox MB_ICONSTOP "Omnuv Connect requires a device without NetBird. An existing NetBird was detected or the check failed ($0)." /SD IDOK
+    Abort
+  ${EndIf}
   SetRegView 64
   ClearErrors
   EnumRegValue $0 HKLM "SOFTWARE\Classes\Installer\UpgradeCodes\${CLIENT_MSI_UPGRADE}" 0

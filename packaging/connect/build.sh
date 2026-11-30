@@ -193,6 +193,7 @@ build_deb_wrapper() {
     # The desktop entry is what makes omnuv:// links in the console clickable.
     mkdir -p "$stage/usr/share/applications"
     cp "$HERE/linux/omnuv-connect.desktop" "$stage/usr/share/applications/"
+    install -m 0755 "$HERE/linux/preinst" "$stage/DEBIAN/preinst"
     cat > "$stage/DEBIAN/postinst" <<'POST'
 #!/bin/sh
 set -e
@@ -260,7 +261,7 @@ build_exe() {
     local stage="$OUT/.nsis"
     rm -rf "$stage" && mkdir -p "$stage"
     fill "$HERE/omnuv-connect.ps1" > "$stage/omnuv-connect.ps1"
-    cp "$HERE/nsis/omnuv-connect.nsi" "$stage/"
+    cp "$HERE/nsis/record-owner.ps1" "$HERE/nsis/netbird-check.js" "$HERE/nsis/omnuv-connect.nsi" "$stage/"
 
     # **The client ships inside the installer, or the installer says it did
     # not.** Until 15 September the package installed *upstream's* Moonlight
@@ -369,6 +370,7 @@ build_pkg() {
     # macOS registers a URL scheme from an application bundle's Info.plist, so
     # a command in /usr/local/bin cannot own one on its own. This bundle exists
     # only to receive the link and hand it over.
+    install -m 0755 "$HERE/macos/check-netbird" "$stage/scripts/preinstall"
     fill "$HERE/macos/Info.plist" > "$app/Contents/Info.plist"
     cp "$HERE/macos/OmnuvConnect" "$app/Contents/MacOS/OmnuvConnect"
     chmod 0755 "$app/Contents/MacOS/OmnuvConnect"
@@ -383,10 +385,12 @@ build_pkg() {
         make -C /tmp/bomutils -s >/dev/null 2>&1
         /tmp/bomutils/build/bin/mkbom -u 0 -g 80 root Bom
         ( cd root && find . | cpio -o --format odc --quiet ) | gzip -9 > Payload
+        ( cd scripts && find . | cpio -o --format odc --quiet ) | gzip -9 > Scripts
         files=$( find root -type f | wc -l )
         kb=$( du -sk root | cut -f1 )
         cat > PackageInfo <<INFO
 <pkg-info format-version="2" identifier="dev.omnuv.connect" version="'"$VERSION"'" install-location="/" auth="root">
+  <scripts><preinstall file="./preinstall"/></scripts>
   <payload installKBytes="$kb" numberOfFiles="$files"/>
 </pkg-info>
 INFO
@@ -394,14 +398,14 @@ INFO
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="1">
   <title>Omnuv Connect</title>
-  <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+  <options customize="never" require-scripts="true" hostArchitectures="arm64,x86_64"/>
   <choices-outline><line choice="default"/></choices-outline>
   <choice id="default"><pkg-ref id="dev.omnuv.connect"/></choice>
   <pkg-ref id="dev.omnuv.connect" version="'"$VERSION"'" onConclusion="none">connect.pkg</pkg-ref>
 </installer-gui-script>
 DIST
         mkdir -p flat/connect.pkg
-        mv Bom PackageInfo Payload flat/connect.pkg/
+        mv Bom PackageInfo Payload Scripts flat/connect.pkg/
         mv Distribution flat/
         ( cd flat && xar --compression none -cf /out/OmnuvConnect-'"$VERSION"'.pkg . )
         # Written as root inside the container; clean up here so the host does
