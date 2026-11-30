@@ -406,14 +406,15 @@ void OmnuvTunnel::apply(const Polled& polled)
         // "no longer a member" sent people looking for a revocation.
         const bool spentKey = refused && why.contains(QLatin1String("setup-key"), Qt::CaseInsensitive);
 
-        if (m_busy && !m_waitingForKey) setOperationError(why.isEmpty() ? tr("This device could not join your network.") : why);
+        const QString message = spentKey ? tr("That network key was already used or has expired. Join again for a new one.")
+                              : refused ? tr("This device is no longer a member of your network.")
+                              : why.isEmpty() ? tr("This device could not join your network.") : why;
+        if (m_busy && !m_waitingForKey) {
+            if (refused) qWarning().noquote() << "omnuv: tunnel refused enrollment:" << why;
+            setOperationError(message);
+        }
         // The state first, then busy — see the Running branch above.
-        set(true, omnuv::Reading::Fail,
-            why.isEmpty() ? tr("This device could not join your network.")
-                          : (spentKey ? tr("That network key was already used or has expired. Join again for a new one.")
-                             : refused ? tr("This device is no longer a member of your network.")
-                                       : why),
-            QString());
+        set(true, omnuv::Reading::Fail, message, QString());
         if (!m_waitingForKey) setBusy(false);
 
         return;

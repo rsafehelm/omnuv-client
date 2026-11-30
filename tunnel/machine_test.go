@@ -381,8 +381,18 @@ func TestASpentKeyInNetBirdsWordsIsFinal(t *testing.T) {
 	if state, why := stateOf(tn); state != stateFailed || !strings.HasPrefix(why, "unauthorized:") || exists(tn.joinPath()) {
 		t.Fatalf("state %d: %s; file kept %t", state, why, exists(tn.joinPath()))
 	}
-	if got := classify(errors.New("couldn't add peer: setup key is invalid")).Error(); strings.HasPrefix(got, "unauthorized:") {
-		t.Fatalf("the device's classification moved with the machine's: %s", got)
+	for _, code := range []string{"NotFound", "PreconditionFailed"} {
+		err := errors.New("rpc error: code = " + code + " desc = couldn't add peer: setup key is invalid")
+		got := classify(err)
+		if !strings.HasPrefix(got.Error(), "unauthorized: invalid setup-key:") || !errors.Is(got, err) {
+			t.Fatalf("lost key classification or the cause: %v", got)
+		}
+	}
+	for _, text := range []string{"rpc error: code = NotFound desc = peer not found", "setup key is invalidated locally"} {
+		err := errors.New(text)
+		if classify(err) != err {
+			t.Fatalf("classified an unrelated error: %v", err)
+		}
 	}
 }
 

@@ -388,6 +388,11 @@ func classify(err error) error {
 		return nil
 	}
 	text := strings.ToLower(err.Error())
+	// NetBird answers a spent/unknown key with NotFound or PreconditionFailed.
+	// Keep the wire spelling that older desktop clients already recognize.
+	if strings.HasSuffix(text, "setup key is invalid") {
+		return fmt.Errorf("unauthorized: invalid setup-key: %w", err)
+	}
 	for _, phrase := range []string{
 		"invalid setup-key",
 		"no sso information",

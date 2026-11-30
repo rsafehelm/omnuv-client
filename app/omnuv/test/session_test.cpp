@@ -308,6 +308,11 @@ private slots:
         s.m_tunnel->m_request=failing("unauthorized: invalid setup-key");
         s.m_tunnel->check();
         QVERIFY2(s.m_tunnel->state().contains("already used or has expired"), qPrintable(s.m_tunnel->state()));
+        s.m_tunnel->m_request=failing("unauthorized: invalid setup-key: couldn't add peer: setup key is invalid");
+        s.m_tunnel->setBusy(true);
+        s.m_tunnel->check();
+        QVERIFY(s.m_tunnel->state().contains("already used or has expired"));
+        QCOMPARE(s.m_tunnel->operationError(), s.m_tunnel->state());
         s.m_tunnel->m_request=failing("unauthorized: permission denied");
         s.m_tunnel->check();
         QVERIFY2(s.m_tunnel->state().contains("no longer a member"), qPrintable(s.m_tunnel->state()));
