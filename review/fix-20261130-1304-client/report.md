@@ -26,7 +26,7 @@ Atlas, client head `a0d7acd5`, Omnuv TODO at `14d53f63`. All four sections of th
 | R16 | Medium | 3951 | The existing keyless join link opens the app. The requested install-and-open-file path depends on the file producer and format under R15, then desktop file associations and a package test. |
 | R17 | Medium | 3956 | terminal/build.sh and cargo test already exist. The remaining deliverables require an authorized release download, Homebrew tap and Windows distribution channel. No publishing was authorized. |
 | R18 | Medium | 3967 | OmnuvView attempts certificate pairing first. The legacy fallback collects the one-time login and submits the PIN through OmnuvSession::deliverPin. The later certificate decision at TODO 592 supersedes putting credentials into an open browser page. |
-| R19 | Low | 4009 | C0 asks to run release artifacts on their own operating systems. Atlas cannot prove that acceptance. |
+| R19 | Low | 4009 | The Windows and macOS rig builds have historical native evidence. Accepting the original specific upstream artifacts still requires launching those builds on their own systems (lab-windows-install.yml and lab-macos.yml). |
 | R20 | Low | 4021 | OmnuvView already launches Core's stream_app directly. Trace the normal Play entry point and explicit chooser. |
 | R21 | Medium | 4031 | Residency, tray and widget exist. The parent references the full P10 native interaction and stream acceptance. |
 | R22 | Medium | 4115 | macOS terminal release inputs, enabled distribution and the lab instructions span the release runner and omnuv. |
