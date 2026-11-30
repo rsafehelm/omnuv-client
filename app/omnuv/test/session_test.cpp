@@ -329,6 +329,43 @@ private slots:
         s.m_tunnel->check();
         QVERIFY2(s.m_tunnel->state().contains("no longer a member"), qPrintable(s.m_tunnel->state()));
     }
+    void reconcileOnlyTheVerifiedDeviceMissingFromItsNetwork_data() {
+        QTest::addColumn<int>("status");
+        QTest::addColumn<QByteArray>("body");
+        QTest::addColumn<bool>("changed");
+        QTest::addColumn<bool>("stop");
+        QTest::newRow("revoked") << 200 << QByteArray("[]") << false << true;
+        QTest::newRow("other device") << 200 << QByteArray(R"([{"id":"other"}])") << false << true;
+        QTest::newRow("includes ours") << 200 << QByteArray(R"([{"id":"device-a"}])") << false << false;
+        QTest::newRow("bad row") << 200 << QByteArray("[{}]") << false << false;
+        QTest::newRow("wrong document") << 200 << QByteArray("{}") << false << false;
+        QTest::newRow("inaccessible") << 403 << QByteArray("[]") << false << false;
+        QTest::newRow("new revision") << 200 << QByteArray("[]") << true << false;
+    }
+    void reconcileOnlyTheVerifiedDeviceMissingFromItsNetwork() {
+        QFETCH(int,status); QFETCH(QByteArray,body); QFETCH(bool,changed); QFETCH(bool,stop);
+        HeldServer server; FixtureTunnel daemon;
+        qputenv("OMNUV_FIXTURE_URL", server.url()); OmnuvSession s; prepare(s);
+        daemon.membership = s.networkScope();
+        daemon.membership["network_id"] = "network-a";
+        daemon.membership["device_id"] = "device-a";
+        daemon.hasIdentity = daemon.verified = true;
+        daemon.state = 2; daemon.revision = "original";
+        s.m_tunnel->m_request = [&](const QString& line) { return daemon.answer(line); };
+        // The hidden window has never observed this running service.
+        QVERIFY(!s.m_tunnel->connected());
+        s.refresh();
+        const QByteArray path("/v1/networks/network-a/devices");
+        QTRY_VERIFY_WITH_TIMEOUT(server.find(path) >= 0, 1000);
+        if (changed) daemon.revision = "new";
+        server.answer(server.find(path), status, body);
+        QTRY_VERIFY_WITH_TIMEOUT(!s.m_membershipReadPending, 1000);
+        QCOMPARE(daemon.commands.contains("stop-v1"), stop);
+        QCOMPARE(daemon.commands.contains("enrol-v1"), false);
+        QCOMPARE(daemon.commands.contains("resume-v1"), false);
+        if (stop) QVERIFY(s.m_tunnel->operationError().contains("no longer lists"));
+    }
+
     void aRefusalDoesNotSignOut() {
         HeldServer server; qputenv("OMNUV_FIXTURE_URL",server.url()); OmnuvSession s; prepare(s);
         s.m_token="fixture-token";

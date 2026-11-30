@@ -95,7 +95,7 @@ public:
     void resumeMembership(const QJsonObject& membership);
     void enrolMembership(const QString& managementUrl, const QString& setupKey,
                          const QJsonObject& membership, const QString& expectedRevision);
-    bool stopMembership(const QJsonObject& membership);
+    bool stopMembership(const QJsonObject& membership, const QString& observedRevision = {});
 
     QString address() const { return m_address; }
 
@@ -157,12 +157,14 @@ public:
 
     // Poll while a view is open; stop when it is not.
     Q_INVOKABLE void watch(bool on);
+    void poll();
 
 signals:
     void changed();
 
     // This device has never enrolled and needs a one-time key.
     void needsKey();
+    void polled();
     void observationExpired();
     void portMappingChanged();
 
@@ -178,7 +180,6 @@ private:
     static Polled fetch(const Ask& ask, const QString& core);
     bool applyMembership(const QString& reply);
     void apply(const Polled& polled);
-    void poll();
     bool m_pollInFlight = false;
     // Bumped by every synchronous check; a poll dispatched before one is
     // older than what that check found, and is dropped.
