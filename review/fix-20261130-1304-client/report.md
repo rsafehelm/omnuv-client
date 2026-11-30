@@ -14,7 +14,7 @@ Atlas, client head `a0d7acd5`, Omnuv TODO at `14d53f63`. All four sections of th
 | R4 | Medium | 296 | The budget gate cannot see a Qt module missing from Windows. Compare QML imports with modules from the local Windows artifact and registered application modules. |
 | R5 | Medium | 388 | machineRefusal knows the current invalid-key sentence. Device classify and the UI disagree on it. Share the classification and test the UI wording and a nearby independent error. |
 | R6 | Medium | 390 | The duplicate at TODO 383 records Connect 0.2.5 shipping machine mode and Windows guest joins in ce4bf597 and 7255be99. This checkout retains the machine-ID binding and the scratch-root install tests. |
-| R7 | High | 1186 | The H1–H26 parent still includes native approval, key-file, session revocation, signing and Core credential policy. Record the outstanding external proofs. |
+| R7 | High | 1186 | TODO 1205 records the two-account and HTTP checks already run. The real key confirmation, protected key file and sign-out revocation still require lab-windows-install.yml with an account. TODO 114 already settled the token lifetime and unsigned closed-test policy. |
 | R8 | Medium | 1213 | The F2 client scheme is declared in WiX. Native click/install proof belongs to the Windows rig. Check the later F2 entry before disposition. |
 | R9 | Medium | 1376 | Both release packages ship Omnuv binaries now. The standalone shell still offers upstream Moonlight for streaming. Remove the obsolete fallback and test bundled and missing clients. |
 | R10 | Medium | 2114 | N5 needs the arranged project and Windows accessibility driver in omnuv. Isolate the client inputs under R11. |
