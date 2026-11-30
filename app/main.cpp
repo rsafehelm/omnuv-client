@@ -500,6 +500,8 @@ int main(int argc, char *argv[])
         if (s_LoggerFile->open(QIODevice::WriteOnly | QIODevice::Text)) {
             QTextStream(stderr) << "Redirecting log output to " << s_LoggerFile->fileName() << Qt::endl;
             s_LoggerStream.setDevice(s_LoggerFile);
+        } else {
+            QTextStream(stderr) << "Cannot open log " << s_LoggerFile->fileName() << ": " << s_LoggerFile->errorString() << Qt::endl;
         }
     }
 #endif

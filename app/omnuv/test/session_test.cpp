@@ -2,6 +2,7 @@
 #include "../omnuvsession.h"
 #include "../linkcli.h"
 #include "../settingsmove.h"
+#include "../logdirectory.h"
 #include "../firstrun.h"
 #include "../deeplink.h"
 #include "../pairing.h"
@@ -191,6 +192,17 @@ class OmnuvSessionTest : public QObject {
         *ended=s.coreUrl();
     }
 private slots:
+    void installedLogsUseTheUserDataDirectory() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto old = qgetenv("XDG_DATA_HOME");
+        qputenv("XDG_DATA_HOME", root.path().toUtf8());
+        const auto location = omnuvInstalledLogDir();
+        if (old.isNull()) qunsetenv("XDG_DATA_HOME"); else qputenv("XDG_DATA_HOME", old);
+        QCOMPARE(location, root.filePath("Omnuv"));
+        QVERIFY(QFileInfo(location).isDir());
+    }
+
     void materialLabelsAndWindowUseTheSamePaletteInBothThemes() {
         QFile source("/src/app/gui/main.qml"); QVERIFY(source.open(QIODevice::ReadOnly));
         const auto text=QString::fromUtf8(source.readAll());
