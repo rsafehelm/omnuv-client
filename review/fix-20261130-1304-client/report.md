@@ -15,7 +15,7 @@ Atlas, client head `a0d7acd5`, Omnuv TODO at `14d53f63`. All four sections of th
 | R5 | Medium | 388 | machineRefusal knows the current invalid-key sentence. Device classify and the UI disagree on it. Share the classification and test the UI wording and a nearby independent error. |
 | R6 | Medium | 390 | The duplicate at TODO 383 records Connect 0.2.5 shipping machine mode and Windows guest joins in ce4bf597 and 7255be99. This checkout retains the machine-ID binding and the scratch-root install tests. |
 | R7 | High | 1186 | TODO 1205 records the two-account and HTTP checks already run. The real key confirmation, protected key file and sign-out revocation still require lab-windows-install.yml with an account. TODO 114 already settled the token lifetime and unsigned closed-test policy. |
-| R8 | Medium | 1213 | The F2 client scheme is declared in WiX. Native click/install proof belongs to the Windows rig. Check the later F2 entry before disposition. |
+| R8 | Medium | 1213 | The MSI contains the handler and TODO 1222 records its installed registration. A real link click from the installed MSI still requires lab-windows-msi.yml and lab-windows-install.yml. |
 | R9 | Medium | 1376 | Both release packages ship Omnuv binaries now. The standalone shell still offers upstream Moonlight for streaming. Remove the obsolete fallback and test bundled and missing clients. |
 | R10 | Medium | 2114 | N5 needs the arranged project and Windows accessibility driver in omnuv. Isolate the client inputs under R11. |
 | R11 | High | 2132 | The test credential directory does not isolate default QSettings. Route test settings before the first read, including portable mode, and test two scopes and normal startup. |
