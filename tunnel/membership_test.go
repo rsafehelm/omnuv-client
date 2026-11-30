@@ -605,3 +605,15 @@ func TestAMembershipNamesTheCoresTheAppSignsInTo(t *testing.T) {
 		}
 	}
 }
+
+func TestDeviceUsesMeasuredMTU(t *testing.T) {
+	tn := testTunnel(t)
+	factory := tn.factory
+	tn.factory = func(opts netbird.Options) (tunnelClient, error) {
+		if opts.MTU == nil || *opts.MTU != 1240 {
+			t.Fatal("device peer did not request a 1240-byte MTU")
+		}
+		return factory(opts)
+	}
+	enroll(t, tn)
+}

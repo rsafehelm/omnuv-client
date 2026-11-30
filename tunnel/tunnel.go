@@ -246,7 +246,9 @@ func (t *tunnel) startLocked(mgmt, key string, record *membershipRecord) error {
 		}
 	}
 	host, _ := os.Hostname()
-	opts := netbird.Options{DeviceName: host, ManagementURL: mgmt, ConfigPath: configPath, StatePath: statePath, NoUserspace: true}
+	// Match the 1240-byte overlay MTU measured over the relay.
+	mtu := uint16(1240)
+	opts := netbird.Options{MTU: &mtu, DeviceName: host, ManagementURL: mgmt, ConfigPath: configPath, StatePath: statePath, NoUserspace: true}
 	if key != "" {
 		opts.SetupKey = key
 	} else {
