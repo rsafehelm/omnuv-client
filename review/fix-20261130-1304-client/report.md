@@ -17,7 +17,7 @@ Atlas, client head `a0d7acd5`, Omnuv TODO at `14d53f63`. All four sections of th
 | R7 | High | 1186 | TODO 1205 records the two-account and HTTP checks already run. The real key confirmation, protected key file and sign-out revocation still require lab-windows-install.yml with an account. TODO 114 already settled the token lifetime and unsigned closed-test policy. |
 | R8 | Medium | 1213 | The MSI contains the handler and TODO 1222 records its installed registration. A real link click from the installed MSI still requires lab-windows-msi.yml and lab-windows-install.yml. |
 | R9 | Medium | 1376 | Both release packages ship Omnuv binaries now. The standalone shell still offers upstream Moonlight for streaming. Remove the obsolete fallback and test bundled and missing clients. |
-| R10 | Medium | 2114 | N5 needs the arranged project and Windows accessibility driver in omnuv. Isolate the client inputs under R11. |
+| R10 | Medium | 2114 | docs/test-plan.md N4–N5 requires a signed-in account and an arranged project, endpoint, deployment and usage. omnuv's lab-windows-drive.yml must exercise the window with that fixture. R11 repairs the local scope. |
 | R11 | High | 2132 | The test credential directory does not isolate default QSettings. Route test settings before the first read, including portable mode, and test two scopes and normal startup. |
 | R12 | Medium | 2866 | A streaming packetsize needs the measured path MTU at S0, and header overhead for the active transport. Check whether the measurement reaches the stream setup. |
 | R13 | Medium | 3317 | The buyer access parent spans Core catalog, browser console, provider first boot and a public overlay. Check the subitems for a remaining local change. |
