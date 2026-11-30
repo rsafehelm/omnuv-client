@@ -24,7 +24,7 @@ Atlas, client head `a0d7acd5`, Omnuv TODO at `14d53f63`. All four sections of th
 | R14 | High | 3689 | TODO 592 records certificate adoption before PIN, provider convergence, and completed Linux and Windows streams in 6ebe7fe6 and ce4bf597. registerStreamCertificate sends the public certificate. Retiring the legacy login after older clients are gone is the separate phase 5. |
 | R15 | High | 3949 | TODO 1216 records the shipped keyless join link. For the literal profile-file requirement omnuv must provide the authenticated, scoped handoff and create the downloadable file in the buyer console. No file contract exists here. |
 | R16 | Medium | 3951 | The existing keyless join link opens the app. The requested install-and-open-file path depends on the file producer and format under R15, then desktop file associations and a package test. |
-| R17 | Medium | 3956 | terminal has executable tests in the gate. Release downloads, package channels and signing need release infrastructure. |
+| R17 | Medium | 3956 | terminal/build.sh and cargo test already exist. The remaining deliverables require an authorized release download, Homebrew tap and Windows distribution channel. No publishing was authorized. |
 | R18 | Medium | 3967 | OmnuvView generates and delivers a pairing PIN. Review the later pairing flow before adding credential disclosure. |
 | R19 | Low | 4009 | C0 asks to run release artifacts on their own operating systems. Atlas cannot prove that acceptance. |
 | R20 | Low | 4021 | OmnuvView already launches Core's stream_app directly. Trace the normal Play entry point and explicit chooser. |
