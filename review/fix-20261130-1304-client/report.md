@@ -32,7 +32,7 @@ Atlas, client head `a0d7acd5`, Omnuv TODO at `14d53f63`. All four sections of th
 | R22 | Medium | 4115 | The terminal build needs a macOS SDK, Rust target and native run. omnuv owns docs/lab-macos.md and release-runner policy. An Atlas cross-compile would not establish a working native release download. |
 | R23 | Medium | 4217 | The MSI staging script separates portable.dat, but standard Windows log selection still points at the temporary directory. Verify the installed log directory and portable behavior. |
 | R24 | High | 4232 | Desktop and terminal sources use buyer routes. The terminal reads Core's price_per_hour. The deploy dialog combines quantities and rates already supplied by Core, as TODO 359 requires. No provider identity, rate-setting, placement or privileged route was found in the inspected client call sites. |
-| R25 | Medium | 4331 | Project creation is a Core/console flow. Check whether the desktop owns a create response and can join from it. |
+| R25 | Medium | 4331 | The buyer console owns createProject and selectProject in omnuv/src/console-buyer/src/routes/+page.svelte. The desktop receives no create response. Omnuv must carry the authenticated project selection into the device handoff for the requested no-second-lookup flow. |
 | R26 | High | 4336 | The join flow compares scoped records. Verify the periodic refresh against authoritative per-device revocation before claiming reconciliation. |
 | R27 | High | 4372 | The daemon has a local IPC protocol and overlay identity. Inspect accepted verbs and validate the buyer token stays with the client. |
 
