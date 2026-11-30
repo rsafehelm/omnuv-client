@@ -1,0 +1,58 @@
+# Client queue audit, fix-20261130-1304-client
+
+## Summary
+
+Atlas, client head `a0d7acd5`, Omnuv TODO at `14d53f63`. All four sections of the client gate passed before edits (13:06:11–13:06:54 UTC). The two November findings can disconnect a device from someone else's network. Both shipped Unix packages already include the Omnuv daemon.
+
+## Findings
+
+| ID | Severity | TODO line | Evidence and planned disposition |
+|---|---|---:|---|
+| R1 | High | 425 | Linux preinst checks dpkg only. macOS preinstall and both Windows installers can start a conflicting tunnel. Add preflight before changes and exercise refusal with fixtures. Native proof needs the install rigs. |
+| R2 | High | 426 | The standalone shell enrol, status and leave commands trust a PATH executable. Require the packaged client and service for network operations. Test a foreign binary with each command. |
+| R3 | Medium | 504 | The pinned embed.Options accepts MTU but tunnel.start omits it. Set 1240 on the options passed to the factory and build the three target platforms. |
+| R4 | Medium | 296 | The budget gate cannot see a Qt module missing from Windows. Compare QML imports with modules from the local Windows artifact and registered application modules. |
+| R5 | Medium | 388 | machineRefusal knows the current invalid-key sentence. Device classify and the UI disagree on it. Share the classification and test the UI wording and a nearby independent error. |
+| R6 | Medium | 390 | Machine mode, first-boot record and installer already exist under tunnel/. Image bake and guest restart require omnuv and omnuv-provider. |
+| R7 | High | 1186 | The H1–H26 parent still includes native approval, key-file, session revocation, signing and Core credential policy. Record the outstanding external proofs. |
+| R8 | Medium | 1213 | The F2 client scheme is declared in WiX. Native click/install proof belongs to the Windows rig. Check the later F2 entry before disposition. |
+| R9 | Medium | 1376 | Both release packages ship Omnuv binaries now. The standalone shell still offers upstream Moonlight for streaming. Remove the obsolete fallback and test bundled and missing clients. |
+| R10 | Medium | 2114 | N5 needs the arranged project and Windows accessibility driver in omnuv. Isolate the client inputs under R11. |
+| R11 | High | 2132 | The test credential directory does not isolate default QSettings. Route test settings before the first read, including portable mode, and test two scopes and normal startup. |
+| R12 | Medium | 2866 | A streaming packetsize needs the measured path MTU at S0, and header overhead for the active transport. Check whether the measurement reaches the stream setup. |
+| R13 | Medium | 3317 | The buyer access parent spans Core catalog, browser console, provider first boot and a public overlay. Check the subitems for a remaining local change. |
+| R14 | High | 3689 | The client already uploads its public streaming certificate. Host convergence and revocation require omnuv-provider and a streaming guest. |
+| R15 | High | 3949 | The console produces a keyless join link today. A downloadable filled profile would require omnuv to issue a safe device-scoped handoff. |
+| R16 | Medium | 3951 | Opening that profile depends on its producer and format under R15. The existing keyless link already opens the app. |
+| R17 | Medium | 3956 | terminal has executable tests in the gate. Release downloads, package channels and signing need release infrastructure. |
+| R18 | Medium | 3967 | OmnuvView generates and delivers a pairing PIN. Review the later pairing flow before adding credential disclosure. |
+| R19 | Low | 4009 | C0 asks to run release artifacts on their own operating systems. Atlas cannot prove that acceptance. |
+| R20 | Low | 4021 | OmnuvView already launches Core's stream_app directly. Trace the normal Play entry point and explicit chooser. |
+| R21 | Medium | 4031 | Residency, tray and widget exist. The parent references the full P10 native interaction and stream acceptance. |
+| R22 | Medium | 4115 | macOS terminal release inputs, enabled distribution and the lab instructions span the release runner and omnuv. |
+| R23 | Medium | 4217 | The MSI staging script separates portable.dat, but standard Windows log selection still points at the temporary directory. Verify the installed log directory and portable behavior. |
+| R24 | High | 4232 | The client displays Core-supplied prices. Audit buyer request paths, including the terminal, and distinguish estimates from authority. |
+| R25 | Medium | 4331 | Project creation is a Core/console flow. Check whether the desktop owns a create response and can join from it. |
+| R26 | High | 4336 | The join flow compares scoped records. Verify the periodic refresh against authoritative per-device revocation before claiming reconciliation. |
+| R27 | High | 4372 | The daemon has a local IPC protocol and overlay identity. Inspect accepted verbs and validate the buyer token stays with the client. |
+
+## By area
+
+Security concerns include tunnel ownership, settings isolation, bearer-token custody and revocation. Correctness concerns include error classification, imports and packaging. MTU and stream packet sizing affect performance. The change budget must admit the required audit report without admitting unrelated files.
+
+## Overall verdict
+
+Request changes. The installer and standalone network commands can disrupt an unrelated device network.
+
+## Confidence
+
+High for exercised local paths. Native platform behavior requires the named rigs. The Linux session-test script resolves a fixed sibling checkout, accepts only a test-name filter, and writes renders to the omnuv repository. It cannot target this worktree as supplied.
+
+## Baseline verification
+
+```sh
+source "$HOME/.cache/claude-build/fix-20261130-1304-client/env"
+app/omnuv/test/checks.sh
+```
+
+33 stages on Atlas, exit 0. Local adapters used the cached upstream/master, the cached PowerShell test image and the pinned Go image on host networking. Pulls and remote Go/Cargo resolution were disabled. External curl requests were directed to a closed loopback port. The optional upstream-download check skipped. Terminal passed 8/8. Local pinned submodule checkouts supplied the build inputs.
