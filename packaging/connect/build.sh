@@ -141,8 +141,8 @@ fill() {
 # libraries the client was built against.
 #
 # Without one, the wrapper-only package is built as before and named
-# -noclient, which Core's downloads list does not offer to a buyer: it installs
-# NetBird and upstream Moonlight, which is what the decision replaced.
+# -noclient, which Core's downloads list does not offer to a buyer: it needs
+# the full package for network operations and streaming.
 build_deb() {
     if [ -z "${OMNUV_CLIENT_LINUX_DIR:-}" ]; then
         build_deb_wrapper
@@ -211,16 +211,12 @@ Section: net
 Priority: optional
 Architecture: all
 Depends: curl
-Recommends: flatpak
 Maintainer: Omnuv <ops@omnuv.com>
 Omnuv-Commit: $CLIENT_COMMIT
-Description: Join a device to your Omnuv private network
- One command that installs the tunnel client if it is missing, joins your
- private network with the key from your Omnuv console, and tells you whether
- it worked. Machines are then reachable by name, for example gpu-1.internal.
- .
- The tunnel and game streaming clients are installed from their own
- publishers rather than copied into this package.
+Description: Omnuv desktop link and command wrapper
+ Handles links from the Omnuv console. Enrolling a device, checking its
+ private network, disconnecting and streaming require the full Omnuv Connect
+ package with the client and tunnel service.
 CTL
     cp "$HERE/README.md" "$stage/usr/share/doc/omnuv-connect/README" 2>/dev/null || true
     # fakeroot so files are owned by root inside the package without needing it here.

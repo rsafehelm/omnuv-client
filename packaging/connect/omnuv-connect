@@ -128,23 +128,9 @@ tunnel_stop() {
 
 launch_stream() {
     host="$1"; app="$2"
-    if bundled; then
-        [ -n "$app" ] && exec "$BUNDLED" stream "$host" "$app"
-        exec "$BUNDLED" stream "$host"
-    fi
-    for m in moonlight moonlight-qt; do
-        if have "$m"; then
-            # Verified against the client's own parser: stream <host> "<app>".
-            [ -n "$app" ] && exec "$m" stream "$host" "$app"
-            exec "$m" stream "$host"
-        fi
-    done
-    if have flatpak && flatpak info com.moonlight_stream.Moonlight >/dev/null 2>&1; then
-        [ -n "$app" ] && exec flatpak run com.moonlight_stream.Moonlight stream "$host" "$app"
-        exec flatpak run com.moonlight_stream.Moonlight stream "$host"
-    fi
-    [ -d /Applications/Moonlight.app ] && exec open -a Moonlight --args stream "$host" "$app"
-    die "the game streaming client is not installed: run omnuv-connect enrol --gaming"
+    require_client
+    [ -n "$app" ] && exec "$BUNDLED" stream "$host" "$app"
+    exec "$BUNDLED" stream "$host"
 }
 
 # **A link is input from any web page, not from the console.** Anything can
