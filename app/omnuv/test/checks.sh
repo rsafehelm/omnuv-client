@@ -252,6 +252,10 @@ ADDED='^(app/omnuv/|app/gui/OmnuvView.qml|CHANGES.omnuv.md|README.omnuv.md|.gith
 #   wix/Moonlight/, wix/MoonlightSetup/   removed, replaced by wix/Omnuv*
 EDITED='^(app/backend/(nvpairingmanager|computermanager).(cpp|h)|app/gui/main.qml|app/main.cpp|app/app.pro|app/cli/commandlineparser.(cpp|h)|app/streaming/session.cpp|app/streaming/video/ffmpeg.cpp|app/streaming/video/overlaymanager.(cpp|h)|app/Info.plist|app/version.txt|app/deploy/.*|app/res/.*|scripts/build-arch.bat|.github/workflows/build(-appimage|-steamlink)?.yml|.github/dependabot.yml|app/gui/NavigableToolButton.qml|app/OmnuvClient.exe.manifest|scripts/(build-appimage.sh|build-steamlink-app.sh|generate-bundle.bat|generate-dmg.sh|generate-ico.sh)|wix/Moonlight/.*|wix/MoonlightSetup/.*)$'
 
+# Audit reports have no upstream source counterpart. Allow only the report
+# filename under a timestamped fix run, so the rest of the budget still holds.
+ADDED="$ADDED|^review/fix-[0-9]{8}-[0-9]{4}-client/report\.md$"
+
 base=$(git merge-base HEAD upstream/master)
 echo "base: $base"
 over=$(git diff --name-only "$base"..HEAD | grep -vE "$ADDED" | grep -vE "$EDITED" || true)
@@ -277,6 +281,15 @@ echo "within budget: $(git diff --name-only "$base"..HEAD | wc -l) file(s) chang
 # Scoped to our own directory: upstream's cli/ prints to stdout
 # legitimately (`list` is a report), and the point here is only that
 # Omnuv's code has exactly one place that does.
+step "QML imports exist in the Windows package"
+python3 app/omnuv/test/windows_qml.py
+printf '%s\n' 'import QtQuick.Controls 2.2 as Controls; import QtCore' > "$tmp/import.qml"
+if python3 app/omnuv/test/windows_qml.py "$tmp/import.qml" > "$tmp/import-error" 2>&1; then
+    echo "A QML import missing from Windows was accepted"
+    exit 1
+fi
+grep -Fq "QtCore is missing from the Windows bundle" "$tmp/import-error"
+
 step "Only the command-line actions write to stdout"
 (
 set -euo pipefail
