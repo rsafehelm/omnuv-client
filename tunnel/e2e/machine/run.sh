@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Machine mode against a real NetBird: tunnel/e2e/machine/run.sh
 #
-# **Nothing real is touched.** NetBird v0.78.1's own management and signal
+# **Nothing real is touched.** NetBird v0.84.0's own management and signal
 # servers run inside the test process, built as NetBird's client/embed test
 # builds them, with a SQLite store from its own testdata; the tunnel's real
 # start path makes a WireGuard interface inside a container. The container
@@ -22,7 +22,7 @@ run="$(date -u +%Y%m%dT%H%M%S)-$$"
 prefix="onvt-mm-$run"
 out="${ONV_E2E_OUT:-$(mktemp -d)}"; mkdir -p "$out"
 GO_IMAGE=golang:1.26
-NB_MOD=/go/pkg/mod/github.com/netbirdio/netbird@v0.78.1
+NB_MOD=/go/pkg/mod/github.com/netbirdio/netbird@v0.84.0
 
 left="$(docker ps -a --format '{{.Names}}' | grep '^onvt-mm-' || true; docker network ls --format '{{.Name}}' | grep '^onvt-mm-' || true)"
 if [ -n "$left" ]; then

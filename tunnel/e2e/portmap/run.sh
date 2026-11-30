@@ -15,7 +15,7 @@
 # one test laid into it (portforward_e2e_test.go.in), beside the tunnel's
 # portmap_observe.go and portmap_release.go, renamed into that package. Go
 # refuses an overlay beneath the module cache, so the run copies NetBird
-# v0.78.1 out of the cache and points a copy of the tunnel's go.mod at it
+# v0.84.0 out of the cache and points a copy of the tunnel's go.mod at it
 # with a `replace`: the same source, byte for byte, plus three files. Each mode prints PROOF lines; the verdict is go test's exit
 # status, per mode.
 set -euo pipefail
@@ -27,7 +27,7 @@ prefix="onvt-pm-$run"
 out="${ONV_E2E_OUT:-$(mktemp -d)}"; mkdir -p "$out"
 GO_IMAGE=golang:1.26-alpine
 ROUTER_IMAGE=onvt-pm-router:2.3.7
-NB_MOD=/go/pkg/mod/github.com/netbirdio/netbird@v0.78.1
+NB_MOD=/go/pkg/mod/github.com/netbirdio/netbird@v0.84.0
 
 left="$(docker ps -a --format '{{.Names}}' | grep '^onvt-pm-' || true; docker network ls --format '{{.Name}}' | grep '^onvt-pm-' || true)"
 if [ -n "$left" ]; then
@@ -84,7 +84,7 @@ for f in portmap_observe.go portmap_release.go; do
     sed '1s/^package main$/package portforward/' "$tunnel/$f" > "$pf/onv_$f"
 done
 cp "$here/portforward_e2e_test.go.in" "$pf/onv_e2e_test.go"
-printf '\nreplace github.com/netbirdio/netbird v0.78.1 => /nb\n' >> "$src/tunnel/go.mod"
+printf '\nreplace github.com/netbirdio/netbird v0.84.0 => /nb\n' >> "$src/tunnel/go.mod"
 
 fail=0
 for mode in $modes; do

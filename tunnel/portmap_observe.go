@@ -3,7 +3,7 @@ package main
 // NetBird's port mapper, observed: what it asked the router for, and what
 // the router answered.
 //
-// **The mapper is NetBird's, not ours.** NetBird 0.78.1's engine starts it
+// **The mapper is NetBird's, not ours.** NetBird 0.84.0's engine starts it
 // on every connection (`client/internal/engine.go:661`): it asks the router
 // in front of this machine for a UDP mapping of the WireGuard port over PCP,
 // NAT-PMP or UPnP-IGD, with a two-hour lease (`portforward/manager.go:18`),
@@ -94,7 +94,7 @@ func (r leaseRecord) expires() time.Time {
 	return r.Created.Add(netbirdMappingTTL)
 }
 
-// The sentences, from netbird v0.78.1 client/internal/portforward/manager.go
+// The sentences, from netbird v0.84.0 client/internal/portforward/manager.go
 // and env.go. Each is anchored: a line that merely contains one is not it.
 var (
 	reMapperDisabled   = regexp.MustCompile(`^NAT port mapper disabled via (\S+)$`)

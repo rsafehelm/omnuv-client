@@ -20,7 +20,7 @@
 # **And the tunnel is ours too now, so this script installs nothing.** It used
 # to fetch the vendor's Windows installer and drive its `netbird` command. The
 # tunnel is the `OnvTunnel` service the installer registers, built from
-# `client/embed` of the pinned 0.78.1, and the client talks to it over
+# `client/embed` of the pinned 0.84.0, and the client talks to it over
 # `\\.\pipe\onv-tunnel`. It keeps running when the window closes. So `enrol`
 # forwards to the client, and the two verbs with no work left here are gone:
 #

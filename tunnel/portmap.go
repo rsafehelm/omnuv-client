@@ -4,7 +4,7 @@ package main
 // off until they make it.
 //
 // **Why it is off by default, and was not until 4 October 2026.** NetBird
-// 0.78.1 starts its port mapper on every connection (`client/internal/
+// 0.84.0 starts its port mapper on every connection (`client/internal/
 // engine.go:661`) unless the environment says `NB_DISABLE_NAT_MAPPER`
 // (`portforward/env.go:11`, read by `manager.go:72` each time an engine
 // starts). This daemon set nothing, so every buyer's device asked its

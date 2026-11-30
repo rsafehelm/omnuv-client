@@ -370,11 +370,12 @@ func TestARefusedKeyGoesAndTheMachineWaitsForANewOne(t *testing.T) {
 	}
 }
 
-// The sentence NetBird 0.78.1's management answers a spent key with, as the
-// e2e met it: final for a machine, after the library's own two minutes.
+// The sentence NetBird's management answers a spent key with, as the e2e met
+// it: final for a machine, after the library's own two minutes. 0.84 says it
+// with PermissionDenied where 0.78.1 said NotFound; the words are the same.
 func TestASpentKeyInNetBirdsWordsIsFinal(t *testing.T) {
 	tn, fx := machineTunnel(t, t.TempDir())
-	fx.fail = []error{errors.New("login: rpc error: code = NotFound desc = couldn't add peer: setup key is invalid")}
+	fx.fail = []error{errors.New("login: rpc error: code = PermissionDenied desc = couldn't add peer: setup key is invalid")}
 	writeJoin(t, tn, joinOf(machineA, keyOne))
 	tn.machineStep(time.Now())
 	finish(t, tn)

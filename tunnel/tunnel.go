@@ -1,6 +1,6 @@
 // The private network, as a service.
 //
-// This is NetBird's client (`client/embed`, pinned 0.78.1) hosted in a small
+// This is NetBird's client (`client/embed`, pinned 0.84.0) hosted in a small
 // daemon that owns one thing: the WireGuard adapter this machine reaches its
 // Omnuv network through. The desktop client asks it to join, to resume, or for
 // its state, over a local socket, and reads the adapter's address from the
@@ -388,7 +388,8 @@ func classify(err error) error {
 		return nil
 	}
 	text := strings.ToLower(err.Error())
-	// NetBird answers a spent/unknown key with NotFound or PreconditionFailed.
+	// NetBird answers a spent/unknown key with NotFound or PreconditionFailed
+	// (0.78.1), PermissionDenied (0.84): the words are what stays.
 	// Keep the wire spelling that older desktop clients already recognize.
 	if strings.HasSuffix(text, "setup key is invalid") {
 		return fmt.Errorf("unauthorized: invalid setup-key: %w", err)

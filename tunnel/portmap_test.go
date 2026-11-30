@@ -18,7 +18,7 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// What NetBird 0.78.1 writes, verbatim in shape (manager.go:163, 209, 334).
+// What NetBird 0.84.0 writes, verbatim in shape (manager.go:163, 209, 334).
 const (
 	sayDiscovered = "discovered NAT gateway: %s"
 	sayCreated    = "created port mapping: 51820 -> %d via %s (external IP: 203.0.113.7)"

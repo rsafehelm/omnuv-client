@@ -1,7 +1,7 @@
 package main
 
 // Machine mode against a real NetBird: the management and signal servers of
-// v0.78.1, in this process, built the way NetBird's own client/embed test
+// v0.84.0, in this process, built the way NetBird's own client/embed test
 // builds them, and the tunnel's real start path (netbird.New, NoUserspace: a
 // WireGuard interface in this container). Laid into the tunnel's package by
 // run.sh, so it is never part of `go test ./...`.
@@ -31,6 +31,7 @@ import (
 	netbird "github.com/netbirdio/netbird/client/embed"
 	"github.com/netbirdio/netbird/management/internals/controllers/network_map/controller"
 	"github.com/netbirdio/netbird/management/internals/controllers/network_map/update_channel"
+	"github.com/netbirdio/netbird/management/internals/controllers/peerliveness/peerlivenesstest"
 	"github.com/netbirdio/netbird/management/internals/modules/peers"
 	"github.com/netbirdio/netbird/management/internals/modules/peers/ephemeral/manager"
 	"github.com/netbirdio/netbird/management/internals/server/config"
@@ -40,7 +41,6 @@ import (
 	nbcache "github.com/netbirdio/netbird/management/server/cache"
 	"github.com/netbirdio/netbird/management/server/groups"
 	"github.com/netbirdio/netbird/management/server/integrations/integrated_validator/validator"
-	"github.com/netbirdio/netbird/management/server/integrations/port_forwarding"
 	"github.com/netbirdio/netbird/management/server/job"
 	"github.com/netbirdio/netbird/management/server/permissions"
 	"github.com/netbirdio/netbird/management/server/settings"
@@ -123,7 +123,9 @@ func startE2EManagement(t *testing.T, signalAddr, storeSQL string) (string, *mgm
 	t.Cleanup(cleanUp)
 	eventStore := &activity.InMemoryEventStore{}
 	permissionsManager := permissions.NewManager(testStore)
-	peersManager := peers.NewManager(testStore, permissionsManager)
+	// 0.84: peers carry a liveness controller, as client/embed's own test does.
+	peerLiveness := peerlivenesstest.NewStarted(t, testStore)
+	peersManager := peers.NewManager(testStore, permissionsManager, peerLiveness)
 	jobManager := job.NewJobManager(nil, testStore, peersManager)
 	cacheStore, err := nbcache.NewStore(context.Background(), 100*time.Millisecond, 300*time.Millisecond, 100)
 	if err != nil {
@@ -144,8 +146,8 @@ func startE2EManagement(t *testing.T, signalAddr, storeSQL string) (string, *mgm
 	settingsMock.EXPECT().GetExtraSettings(gomock.Any(), gomock.Any()).Return(&types.ExtraSettings{}, nil).AnyTimes()
 	updateManager := update_channel.NewPeersUpdateManager(metrics)
 	requestBuffer := mgmt.NewAccountRequestBuffer(context.Background(), testStore)
-	networkMap := controller.NewController(context.Background(), testStore, metrics, updateManager, requestBuffer, mgmt.MockIntegratedValidator{}, settingsMock, "netbird.selfhosted", port_forwarding.NewControllerMock(), manager.NewEphemeralManager(testStore, peersManager), cfg, nil)
-	accounts, err := mgmt.BuildManager(context.Background(), cfg, testStore, networkMap, jobManager, nil, "", eventStore, nil, false, iv, metrics, port_forwarding.NewControllerMock(), settingsMock, permissionsManager, false, cacheStore)
+	networkMap := controller.NewController(context.Background(), testStore, metrics, updateManager, requestBuffer, mgmt.MockIntegratedValidator{}, settingsMock, "netbird.selfhosted", manager.NewEphemeralManager(testStore, peersManager), cfg, nil)
+	accounts, err := mgmt.BuildManager(context.Background(), cfg, testStore, networkMap, jobManager, nil, "", eventStore, nil, false, iv, metrics, settingsMock, permissionsManager, false, cacheStore, peerLiveness)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +175,7 @@ func oneOffKey(t *testing.T, accounts *mgmt.DefaultAccountManager, name string) 
 }
 
 func overlayPeers(t *testing.T, accounts *mgmt.DefaultAccountManager) map[string]string {
-	list, err := accounts.GetPeers(context.Background(), e2eAccount, e2eAdmin, "", "")
+	list, err := accounts.GetPeers(context.Background(), e2eAccount, e2eAdmin, "", "", "") // 0.84: a MAC filter too
 	if err != nil {
 		t.Fatal(err)
 	}
