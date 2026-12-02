@@ -1035,6 +1035,87 @@ private slots:
         QCOMPARE(m.data(m.index(1),role).toString(),QString("Stage 2 of 2 · eu-west"));
         QCOMPARE(m.data(m.index(2),role).toString(),QString());
     }
+    // **A machine names its group by id** (omnuv 4a708fa4): what the card's
+    // "Machine group" opens; nothing for a machine made alone or from a Core
+    // that sends none.
+    void theCardKnowsItsGroup() {
+        MachineModel m;
+        m.replace(QJsonArray{
+            QJsonObject{{"id","a"},{"name","member"},{"status","Running"},{"group","0b5c3c9e-6f1d-4a57-9a51-2d1f4f0c8e11"}},
+            QJsonObject{{"id","b"},{"name","alone"},{"status","Running"}}});
+        const int role=m.roleNames().key("group",-1); QVERIFY2(role>=0,"no role named group");
+        QCOMPARE(m.data(m.index(0),role).toString(),QString("0b5c3c9e-6f1d-4a57-9a51-2d1f4f0c8e11"));
+        QCOMPARE(m.data(m.index(1),role).toString(),QString());
+    }
+    // **The group sheet says what the buyer console says** (console-shared's
+    // groups.ts): a held group can be cancelled and says when its hold ends;
+    // a degraded one cannot, and says why; a phase this client does not know
+    // is shown as Core's word.
+    void aGroupSheetSaysItsPhaseInTheConsolesWords() {
+        const QJsonArray members{QJsonObject{{"id","m1"},{"name","llm-1"},{"status","Stopped"},{"prepared",true}},
+                                 QJsonObject{{"id","m2"},{"name","llm-2"},{"status","Starting"},{"prepared",false}}};
+        QJsonObject held{{"id","g"},{"name","llm"},{"count",2},{"prepared",1},{"policy","gang"},
+                         {"phase","holding"},{"hold_expires_at","2026-12-02T12:00:00Z"},{"members",members}};
+        auto v=OmnuvSession::groupView(held);
+        QCOMPARE(v["label"].toString(),QString("Held"));
+        QVERIFY(v["cancellable"].toBool());
+        QCOMPARE(v["prepared"].toString(),QString("1 of 2 prepared"));
+        QCOMPARE(v["policy"].toString(),QString("All or nothing"));
+        QVERIFY2(v["holdEnds"].toString().startsWith("A group not ready by "),qPrintable(v["holdEnds"].toString()));
+        QCOMPARE(v["members"].toList().size(),2);
+        QCOMPARE(v["members"].toList()[1].toMap()["status"].toString(),QString("Starting"));
+
+        QJsonObject away=held; away["phase"]="degraded"; away["policy"]="repair";
+        away["decided_because"]="llm-2 was lost; it is being placed again";
+        v=OmnuvSession::groupView(away);
+        QCOMPARE(v["label"].toString(),QString("Needs attention"));
+        QVERIFY2(!v["cancellable"].toBool(),"a group past its hold offered Cancel hold");
+        QVERIFY(v["holdEnds"].toString().isEmpty());
+        QCOMPARE(v["because"].toString(),QString("llm-2 was lost; it is being placed again"));
+        QCOMPARE(v["policy"].toString(),QString("Repairs a machine that fails to start"));
+
+        QJsonObject later=held; later["phase"]="resizing";
+        v=OmnuvSession::groupView(later);
+        QCOMPARE(v["label"].toString(),QString("resizing"));
+        QVERIFY(!v["cancellable"].toBool());
+    }
+    // **Read and cancelled by its id, in this project**, and nothing sent for
+    // an id that is not one: it goes into a path.
+    void aGroupIsReadAndCancelledByItsId() {
+        HeldServer server; qputenv("OMNUV_FIXTURE_URL",server.url()); OmnuvSession s; prepare(s); s.m_projectId="a";
+        const QString id="0b5c3c9e-6f1d-4a57-9a51-2d1f4f0c8e11";
+        const QByteArray path="/v1/instance-groups/"+id.toUtf8()+"?project=a";
+        QSignalSpy loaded(&s,&OmnuvSession::groupLoaded), failed(&s,&OmnuvSession::groupFailed);
+        // Nothing at all is sent for these: a path Qt normalises (`..`) would
+        // otherwise leave the groups' prefix and ask for something else.
+        const int quiet=server.calls.size();
+        s.loadGroup("../instances");
+        s.cancelGroup("x?project=b","llm");
+        QTest::qWait(100);
+        for (int i=quiet;i<server.calls.size();++i)
+            QVERIFY2(server.calls[i].path=="/v1/me",server.calls[i].path.constData()); // the session's own start
+
+        s.loadGroup(id);
+        QTRY_VERIFY(server.find(path)>=0);
+        QCOMPARE(server.calls[server.find(path)].method,QByteArray("GET"));
+        server.answer(server.find(path),200,R"({"id":"0b5c3c9e-6f1d-4a57-9a51-2d1f4f0c8e11","name":"llm","count":2,"prepared":2,"phase":"running","members":[]})");
+        QTRY_COMPARE(loaded.count(),1);
+        QCOMPARE(loaded.at(0).at(0).toString(),id);
+        QCOMPARE(loaded.at(0).at(1).toMap()["label"].toString(),QString("Running"));
+
+        const int before=server.calls.size();
+        s.cancelGroup(id,"llm");
+        QTRY_VERIFY(server.calls.size()>before);
+        QCOMPARE(server.calls[before].method,QByteArray("DELETE")); QCOMPARE(server.calls[before].path,path);
+        QSignalSpy acted(&s,&OmnuvSession::actionFinished);
+        server.answer(before,409,R"({"error":"the group has committed; delete its machines one by one"})");
+        QTRY_COMPARE(acted.count(),1);
+        QVERIFY(!acted.at(0).at(0).toBool());
+        QVERIFY2(acted.at(0).at(1).toString().contains("committed"),qPrintable(acted.at(0).at(1).toString()));
+        // Read again after the answer, whatever it was.
+        QTRY_VERIFY(server.find(path,before+1)>=0);
+        QCOMPARE(failed.count(),0);
+    }
     // Core's `protected` (0195, D26) reaches the card as `protected`. An older
     // Core sends nothing, which is not protected.
     void theCardReadsProtectionFromTheView() {

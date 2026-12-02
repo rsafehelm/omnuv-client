@@ -31,6 +31,8 @@
 #include <QSettings>
 #include <QRegularExpression>
 #include <QLocale>
+#include <QDateTime>
+#include <QHash>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QUrlQuery>
@@ -2466,6 +2468,104 @@ void OmnuvSession::power(const QString& machineId, const QString& action)
         } else {
             emit actionFinished(false, refusalOf(reply, bytes));
         }
+        refresh(true);
+    });
+}
+
+QVariantMap OmnuvSession::groupView(const QJsonObject& g)
+{
+    // **The buyer console's words for each phase** (console-shared's
+    // `groups.ts`), so the two surfaces say one thing about one group.
+    struct Words { const char* label; const char* says; };
+    static const QHash<QString, Words> phases{
+        { QStringLiteral("holding"), { QT_TR_NOOP("Held"), QT_TR_NOOP("Every machine is being built and held stopped. None starts until all of them are prepared.") } },
+        { QStringLiteral("committed"), { QT_TR_NOOP("Starting"), QT_TR_NOOP("Every machine was prepared. They are being started together.") } },
+        { QStringLiteral("running"), { QT_TR_NOOP("Running"), QT_TR_NOOP("Every machine has started. From here each one is an ordinary instance.") } },
+        { QStringLiteral("degraded"), { QT_TR_NOOP("Needs attention"), QT_TR_NOOP("A machine did not start in time or was lost. Omnuv is building it again elsewhere while the others run.") } },
+        { QStringLiteral("aborting"), { QT_TR_NOOP("Cancelling"), QT_TR_NOOP("The group will not be created. Its machines are being removed.") } },
+        { QStringLiteral("aborted"), { QT_TR_NOOP("Not created"), QT_TR_NOOP("The group was not created and nothing of it was kept.") } },
+        { QStringLiteral("disbanding"), { QT_TR_NOOP("Disbanding"), QT_TR_NOOP("The group is being taken apart. Its machines are being removed.") } },
+        { QStringLiteral("disbanded"), { QT_TR_NOOP("Disbanded"), QT_TR_NOOP("The group was taken apart and its machines are gone.") } },
+    };
+    const QString phase = g.value(QStringLiteral("phase")).toString();
+    QVariantMap out;
+    out[QStringLiteral("id")] = g.value(QStringLiteral("id")).toString();
+    out[QStringLiteral("name")] = g.value(QStringLiteral("name")).toString();
+    out[QStringLiteral("phase")] = phase;
+    // A phase this client does not know is shown as Core's own word.
+    const auto words = phases.constFind(phase);
+    out[QStringLiteral("label")] = words != phases.constEnd() ? tr(words->label) : phase;
+    out[QStringLiteral("says")] = words != phases.constEnd() ? tr(words->says) : QString();
+    // Only a held group is cancelled as a group; a committed one's machines
+    // are deleted one by one (`groups.ts`, `cancellable`).
+    out[QStringLiteral("cancellable")] = phase == QLatin1String("holding");
+    out[QStringLiteral("prepared")] = tr("%1 of %2 prepared")
+        .arg(g.value(QStringLiteral("prepared")).toInt()).arg(g.value(QStringLiteral("count")).toInt());
+    out[QStringLiteral("policy")] = g.value(QStringLiteral("policy")).toString() == QLatin1String("gang")
+        ? tr("All or nothing") : tr("Repairs a machine that fails to start");
+    const QDateTime ends = QDateTime::fromString(g.value(QStringLiteral("hold_expires_at")).toString(), Qt::ISODateWithMs);
+    out[QStringLiteral("holdEnds")] = phase == QLatin1String("holding") && ends.isValid()
+        ? tr("A group not ready by %1 is not created.").arg(QLocale().toString(ends.toLocalTime(), QLocale::ShortFormat))
+        : QString();
+    out[QStringLiteral("because")] = g.value(QStringLiteral("decided_because")).toString();
+    QVariantList members;
+    for (const auto& v : g.value(QStringLiteral("members")).toArray()) {
+        const QJsonObject m = v.toObject();
+        members.append(QVariantMap{
+            { QStringLiteral("name"), m.value(QStringLiteral("name")).toString() },
+            { QStringLiteral("status"), m.value(QStringLiteral("status")).toString() },
+        });
+    }
+    out[QStringLiteral("members")] = members;
+    return out;
+}
+
+void OmnuvSession::loadGroup(const QString& groupId)
+{
+    // The id goes into a path, so it is held to the shape Core gives one.
+    if (!signedIn() || QUuid::fromString(groupId).isNull()) return;
+    const auto context = m_context;
+    auto reply = m_net.get(request(QStringLiteral("/v1/instance-groups/%1").arg(groupId) + projectQuery(), true));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, groupId, context]() {
+        reply->deleteLater();
+        if (context != m_context) return;
+        const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto bytes = reply->readAll();
+        if (code == 401) {
+            accessTakenBack();
+            return;
+        }
+        const auto doc = QJsonDocument::fromJson(bytes);
+        if (code == 200 && doc.isObject()) {
+            emit groupLoaded(groupId, groupView(doc.object()));
+        } else if (code == 404) {
+            emit groupFailed(groupId, tr("This project has no such group. It may have been taken apart."));
+        } else if (code == 0) {
+            emit groupFailed(groupId, tr("Omnuv did not answer, so the group could not be read. Its machines are not affected."));
+        } else {
+            emit groupFailed(groupId, refusalOf(reply, bytes));
+        }
+    });
+}
+
+void OmnuvSession::cancelGroup(const QString& groupId, const QString& name)
+{
+    if (!signedIn() || QUuid::fromString(groupId).isNull()) return;
+    const auto context = m_context;
+    auto reply = m_net.deleteResource(request(QStringLiteral("/v1/instance-groups/%1").arg(groupId) + projectQuery(), true));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, groupId, name, context]() {
+        reply->deleteLater();
+        if (context != m_context) return;
+        const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto bytes = reply->readAll();
+        if (code >= 200 && code < 300) {
+            emit actionFinished(true, tr("Cancelling the hold on %1: its machines are removed and nothing is started.").arg(name));
+        } else if (code == 0) {
+            emit actionFinished(false, tr("Omnuv did not answer. The group is read again to show whether the hold was cancelled."));
+        } else {
+            emit actionFinished(false, refusalOf(reply, bytes));
+        }
+        loadGroup(groupId);
         refresh(true);
     });
 }

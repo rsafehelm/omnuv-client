@@ -684,6 +684,137 @@ Item {
         onAccepted: Omnuv.deleteMachine(row, targetName, targetProtected && protectionBox.checked, targetId)
     }
 
+    // **A machine group's own sheet** (lifecycle phase 13, which only the
+    // buyer console had): its phase in the console's words, why it was
+    // decided, how far it is prepared, each member, and Cancel hold while it
+    // is held. Read by the group's id when it opens and every 5 s while open;
+    // a read that fails says so and keeps the last answer on screen.
+    Dialog {
+        id: groupSheet
+        objectName: "groupSheet"
+        background: Rectangle {
+            color: Theme.highContrast ? groupSheet.palette.base : Theme.fillCard
+            radius: 16
+            border.color: Theme.strokeCard
+        }
+        Overlay.modal: Rectangle { color: "#8C000000" }
+        anchors.centerIn: parent
+        width: Math.min(root.width - 32, 520)
+        modal: true
+        property string groupId: ""
+        property var view: null
+        property string problem: ""
+        readonly property bool degraded: view !== null && view.phase === "degraded"
+        title: view !== null ? view.name : qsTr("Machine group")
+        header: OmnuvDialogTitle { text: groupSheet.title }
+        onAboutToShow: { view = null; problem = ""; Omnuv.loadGroup(groupId) }
+        Timer {
+            interval: 5000; repeat: true; running: groupSheet.visible
+            onTriggered: Omnuv.loadGroup(groupSheet.groupId)
+        }
+        Connections {
+            target: Omnuv
+            function onGroupLoaded(id, v) { if (id === groupSheet.groupId) { groupSheet.view = v; groupSheet.problem = "" } }
+            function onGroupFailed(id, text) { if (id === groupSheet.groupId) groupSheet.problem = text }
+        }
+        contentItem: ColumnLayout {
+            spacing: Theme.spacing
+            Label {
+                visible: groupSheet.view === null && groupSheet.problem === ""
+                text: qsTr("Reading the group\u2026")
+                opacity: 0.8
+            }
+            Label {
+                objectName: "groupPhase"
+                visible: groupSheet.view !== null
+                text: groupSheet.view !== null ? groupSheet.view.label : ""
+                font.bold: true
+                color: groupSheet.degraded ? Theme.fillCaution : Theme.ink
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: groupSheet.view !== null ? groupSheet.view.says : ""
+                wrapMode: Text.WordWrap
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: groupSheet.view !== null
+                text: groupSheet.view !== null ? groupSheet.view.prepared + "  \u00B7  " + groupSheet.view.policy : ""
+                wrapMode: Text.WordWrap
+                opacity: 0.8
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: groupSheet.view !== null ? groupSheet.view.holdEnds : ""
+                wrapMode: Text.WordWrap
+                opacity: 0.8
+            }
+            Label {
+                objectName: "groupBecause"
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: groupSheet.view !== null && groupSheet.view.because !== "" ? qsTr("Why: %1").arg(groupSheet.view.because) : ""
+                wrapMode: Text.WordWrap
+                color: Theme.fillCaution
+            }
+            Repeater {
+                model: groupSheet.view !== null ? groupSheet.view.members : []
+                Label {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Theme.spacing
+                    text: "\u00B7  " + modelData.name + "  \u2014  " + modelData.status
+                    wrapMode: Text.WordWrap
+                }
+            }
+            Label {
+                objectName: "groupProblem"
+                Layout.fillWidth: true
+                visible: groupSheet.problem !== ""
+                text: groupSheet.problem
+                wrapMode: Text.WordWrap
+                color: Theme.fillCaution
+            }
+        }
+        footer: OmnuvButtonBox {
+            OmnuvButton {
+                objectName: "groupClose"
+                text: qsTr("Close")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            OmnuvButton {
+                objectName: "groupCancel"
+                visible: groupSheet.view !== null && groupSheet.view.cancellable
+                text: qsTr("Cancel hold")
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                onClicked: cancelGroupConfirm.open()
+            }
+        }
+    }
+    Dialog {
+        id: cancelGroupConfirm
+        objectName: "cancelGroupConfirm"
+        footer: OmnuvButtonBox {}
+        background: Rectangle {
+            color: cancelGroupConfirm.palette.base
+            radius: Theme.radiusOverlay
+            border.color: Theme.strokeCard
+        }
+        anchors.centerIn: parent
+        width: Math.min(root.width - 80, 480)
+        modal: true
+        title: qsTr("Cancel the hold on %1?").arg(groupSheet.view !== null ? groupSheet.view.name : "")
+        header: OmnuvDialogTitle { text: cancelGroupConfirm.title }
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        contentItem: Label {
+            text: qsTr("Its machines are removed and nothing is started.")
+            wrapMode: Text.WordWrap
+        }
+        onAccepted: Omnuv.cancelGroup(groupSheet.groupId, groupSheet.view !== null ? groupSheet.view.name : "")
+    }
+
     Dialog {
         id: networkMove
         footer: OmnuvButtonBox {}
@@ -1545,6 +1676,10 @@ Item {
                         var link = Omnuv.consoleLinkFor(Omnuv.machines.idAt(row))
                         if (link !== "" && !Qt.openUrlExternally(link))
                             message.show(qsTr("No browser could be opened. Open %1 yourself.").arg(link))
+                    }
+                    onGroupRequested: {
+                        groupSheet.groupId = model.group
+                        groupSheet.open()
                     }
                     onDeleteRequested: {
                         deleteMachine.row = row

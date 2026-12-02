@@ -307,6 +307,20 @@ public:
     // A destination, not a command, on Core's side; the answer arrives on
     // `actionFinished`, and the card's word on the next refresh, which this starts.
     Q_INVOKABLE void power(const QString& machineId, const QString& action);
+    // **A machine group's own page** (lifecycle phase 13, which only the
+    // buyer console had): Core's `/v1/instance-groups/{id}`, by the id the
+    // machine view names. The answer arrives on `groupLoaded(id, view)`, in
+    // `groupView`'s words, or `groupFailed(id, sentence)`.
+    Q_INVOKABLE void loadGroup(const QString& groupId);
+    // Cancel a group still held: `DELETE /v1/instance-groups/{id}`. Core
+    // refuses once the group has committed, in its own words, which arrive
+    // on `actionFinished`; the group is read again either way.
+    Q_INVOKABLE void cancelGroup(const QString& groupId, const QString& name);
+    // What the group sheet shows of Core's group view: its name, the phase in
+    // the buyer console's words (`label`, `says`), whether it can be
+    // cancelled, `k of n prepared`, how it is held (`policy`), when a hold
+    // ends, why it was decided (`because`) and each member's name and word.
+    static QVariantMap groupView(const QJsonObject& group);
     // The clipboard, for Copy address and Copy command.
     Q_INVOKABLE void copyText(const QString& text);
     QString consoleUrl() const { return signedIn() ? m_consoleUrl : QString(); }
@@ -448,6 +462,9 @@ signals:
     void deployablesChanged();
     void llmOptionsChanged();
     void actionFinished(bool ok, const QString& message);
+    // A group read for its sheet: `groupView`'s words, or why it was not.
+    void groupLoaded(const QString& groupId, const QVariantMap& view);
+    void groupFailed(const QString& groupId, const QString& message);
     // Core's refusal of a deploy: its sentence, the code a client branches on
     // and the field it is about ("" when it names none).
     void deployRefused(const QString& field, const QString& code, const QString& message);

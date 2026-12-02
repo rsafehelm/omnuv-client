@@ -119,6 +119,7 @@ QVariant MachineModel::data(const QModelIndex& index, int role) const
     case GpuModelRole:  return m.gpuModel;
     case GpuCountRole:  return m.gpuCount;
     case StageRole:     return m.stage;
+    case GroupRole:     return m.group;
     case PriceRole:     return m.price;
     case HasAppRole:    return m.hasApp;
     case AppNameRole:   return m.appName;
@@ -173,6 +174,7 @@ QHash<int, QByteArray> MachineModel::roleNames() const
         { GpuModelRole,     "gpuModel" },
         { GpuCountRole,     "gpuCount" },
         { StageRole,        "stage" },
+        { GroupRole,        "group" },
         { PriceRole,        "price" },
         { HasAppRole,       "hasApp" },
         { AppNameRole,      "appName" },
@@ -353,6 +355,8 @@ void MachineModel::replace(const QJsonArray& machines)
         if (!m.stage.isEmpty() && stage["degraded"].toBool()) {
             m.stage += tr(" · the model is restarting");
         }
+        // Its group, by id alone: a name is reused and decides nothing.
+        m.group = o["group"].toString();
 
         next.append(m);
     }

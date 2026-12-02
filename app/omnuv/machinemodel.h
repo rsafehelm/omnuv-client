@@ -116,6 +116,10 @@ struct Machine
     // 0265): "Stage n of m · <provider's public name, or the region>"; empty
     // for any other machine, and from a Core that sends no stage.
     QString stage;
+    // The machine group it was made in, by Core's id (`/v1/instance-groups/
+    // {id}`): what the card's "Machine group" opens. Empty for a machine
+    // made alone, and from a Core that sends none.
+    QString group;
     QString price;   // Core's `price_per_hour`, an estimate while nothing charges
 
     // The app on it, when it was deployed from a recipe (Core's `app`). The
@@ -218,6 +222,7 @@ public:
         GpuModelRole,
         GpuCountRole,
         StageRole,
+        GroupRole,
         PriceRole,
         HasAppRole,
         AppNameRole,

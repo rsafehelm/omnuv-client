@@ -45,6 +45,8 @@ ItemDelegate {
     signal terminalRequested()
     signal settingsRequested()
     signal deleteRequested()
+    // Its machine group's sheet (Core's `group`, by id).
+    signal groupRequested()
     signal powerRequested(string action)
     // Console ↗: the web console's page for this instance, its console open.
     signal consoleRequested()
@@ -228,6 +230,9 @@ ItemDelegate {
         }
         if (consoleKnown && !attention) add("console", qsTr("Console \u2197"), true)
         if (attention && consoleKnown) add("terminal", qsTr("Terminal"), model.host !== "")
+        // What it is part of: a machine made in a group opens the group's own
+        // sheet, its phase, why, and Cancel hold while it is held.
+        if (model.group !== "") add("group", qsTr("Machine group"), true)
         if (usable || attention) {
             add("reboot", qsTr("Restart"), true)
             add("stop", qsTr("Stop"), true)
@@ -256,6 +261,7 @@ ItemDelegate {
         else if (name === "console") card.consoleRequested()
         else if (name === "reboot") card.powerRequested("reboot")
         else if (name === "stop") card.powerRequested("stop")
+        else if (name === "group") card.groupRequested()
         else if (name === "deleteMachine") card.deleteRequested()
     }
 
