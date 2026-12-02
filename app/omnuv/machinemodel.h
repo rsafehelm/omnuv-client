@@ -112,6 +112,10 @@ struct Machine
     int diskGib = 0;
     QString gpuModel;
     int gpuCount = 0;
+    // A stage of a model served by several machines, as Core says it (D8,
+    // 0265): "Stage n of m · <provider's public name, or the region>"; empty
+    // for any other machine, and from a Core that sends no stage.
+    QString stage;
     QString price;   // Core's `price_per_hour`, an estimate while nothing charges
 
     // The app on it, when it was deployed from a recipe (Core's `app`). The
@@ -213,6 +217,7 @@ public:
         DiskGibRole,
         GpuModelRole,
         GpuCountRole,
+        StageRole,
         PriceRole,
         HasAppRole,
         AppNameRole,

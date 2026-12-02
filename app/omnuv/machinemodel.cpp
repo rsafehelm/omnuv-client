@@ -118,6 +118,7 @@ QVariant MachineModel::data(const QModelIndex& index, int role) const
     case DiskGibRole:   return m.diskGib;
     case GpuModelRole:  return m.gpuModel;
     case GpuCountRole:  return m.gpuCount;
+    case StageRole:     return m.stage;
     case PriceRole:     return m.price;
     case HasAppRole:    return m.hasApp;
     case AppNameRole:   return m.appName;
@@ -171,6 +172,7 @@ QHash<int, QByteArray> MachineModel::roleNames() const
         { DiskGibRole,      "diskGib" },
         { GpuModelRole,     "gpuModel" },
         { GpuCountRole,     "gpuCount" },
+        { StageRole,        "stage" },
         { PriceRole,        "price" },
         { HasAppRole,       "hasApp" },
         { AppNameRole,      "appName" },
@@ -336,6 +338,16 @@ void MachineModel::replace(const QJsonArray& machines)
                                 : gpu["model"].toString());
         }
         m.summary = parts.join(QStringLiteral(" · "));
+        // **Which stage of a model on several machines** (D8, 0265): its
+        // number, how many, and its provider by the public name an
+        // administrator gave it, else its region alone. Never an id.
+        const QJsonObject stage = o["stage"].toObject();
+        if (stage["n"].toInt() > 0 && stage["of"].toInt() > 1) {
+            const QString where = stage["provider"].toString().isEmpty() ? stage["region"].toString()
+                                                                         : stage["provider"].toString();
+            m.stage = where.isEmpty() ? tr("Stage %1 of %2").arg(stage["n"].toInt()).arg(stage["of"].toInt())
+                                      : tr("Stage %1 of %2 · %3").arg(stage["n"].toInt()).arg(stage["of"].toInt()).arg(where);
+        }
 
         next.append(m);
     }

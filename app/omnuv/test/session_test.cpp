@@ -1016,6 +1016,22 @@ private slots:
         QCOMPARE(m.data(m.index(0),g),QVariant(true));
         QCOMPARE(m.data(m.index(1),w).toString(),QString("game"));
     }
+    // **A stage of a model on several machines** (D8, 0265): its number, how
+    // many, and its provider's public name, else its region; nothing for a
+    // machine that is no stage, nor from a Core that sends none.
+    void theCardSaysWhichStage() {
+        MachineModel m;
+        m.replace(QJsonArray{
+            QJsonObject{{"id","s1"},{"name","split-1"},{"status","Running"},
+                        {"stage",QJsonObject{{"n",1},{"of",2},{"region","eu-west"},{"provider","Pluto"}}}},
+            QJsonObject{{"id","s2"},{"name","split-2"},{"status","Running"},
+                        {"stage",QJsonObject{{"n",2},{"of",2},{"region","eu-west"}}}},
+            QJsonObject{{"id","plain"},{"name","plain"},{"status","Running"}}});
+        const int role=m.roleNames().key("stage",-1); QVERIFY2(role>=0,"no role named stage");
+        QCOMPARE(m.data(m.index(0),role).toString(),QString("Stage 1 of 2 · Pluto"));
+        QCOMPARE(m.data(m.index(1),role).toString(),QString("Stage 2 of 2 · eu-west"));
+        QCOMPARE(m.data(m.index(2),role).toString(),QString());
+    }
     // Core's `protected` (0195, D26) reaches the card as `protected`. An older
     // Core sends nothing, which is not protected.
     void theCardReadsProtectionFromTheView() {

@@ -334,6 +334,7 @@ ItemDelegate {
                     Label {
                         Layout.fillWidth: true
                         text: card.what + (model.gpuModel !== "" ? " · " + model.gpuModel : "")
+                              + (model.stage !== "" ? " · " + model.stage : "")
                         font.family: Theme.textFamily
                         font.pixelSize: 13
                         opacity: 0.7
