@@ -348,6 +348,11 @@ void MachineModel::replace(const QJsonArray& machines)
             m.stage = where.isEmpty() ? tr("Stage %1 of %2").arg(stage["n"].toInt()).arg(stage["of"].toInt())
                                       : tr("Stage %1 of %2 · %3").arg(stage["n"].toInt()).arg(stage["of"].toInt()).arg(where);
         }
+        // The model is away while one of its machines is placed again (D6):
+        // Core says so on every stage, and each card says it.
+        if (!m.stage.isEmpty() && stage["degraded"].toBool()) {
+            m.stage += tr(" · the model is restarting");
+        }
 
         next.append(m);
     }

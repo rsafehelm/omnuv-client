@@ -1026,8 +1026,11 @@ private slots:
                         {"stage",QJsonObject{{"n",1},{"of",2},{"region","eu-west"},{"provider","Pluto"}}}},
             QJsonObject{{"id","s2"},{"name","split-2"},{"status","Running"},
                         {"stage",QJsonObject{{"n",2},{"of",2},{"region","eu-west"}}}},
-            QJsonObject{{"id","plain"},{"name","plain"},{"status","Running"}}});
+            QJsonObject{{"id","plain"},{"name","plain"},{"status","Running"}},
+            QJsonObject{{"id","s3"},{"name","away-1"},{"status","Running"},
+                        {"stage",QJsonObject{{"n",1},{"of",2},{"region","eu-west"},{"degraded",true}}}}});
         const int role=m.roleNames().key("stage",-1); QVERIFY2(role>=0,"no role named stage");
+        QCOMPARE(m.data(m.index(3),role).toString(),QString("Stage 1 of 2 · eu-west · the model is restarting"));
         QCOMPARE(m.data(m.index(0),role).toString(),QString("Stage 1 of 2 · Pluto"));
         QCOMPARE(m.data(m.index(1),role).toString(),QString("Stage 2 of 2 · eu-west"));
         QCOMPARE(m.data(m.index(2),role).toString(),QString());
