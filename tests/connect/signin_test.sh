@@ -10,6 +10,35 @@ work=$(mktemp -d)
 trap 'kill $(cat "$work/pid" 2>/dev/null) 2>/dev/null; rm -rf "$work"' EXIT
 fails=0
 
+# Test the TLS offer independently of the curl backend on this machine.
+mkdir "$work/bin"
+cat > "$work/bin/curl" <<'SH'
+#!/bin/sh
+case "$*" in
+    '-q --version') echo "curl 8.18 libcurl/8.18 $BACKEND" ;;
+    '-q --help all') echo '--curves --sigalgs --tls13-ciphers' ;;
+    *) echo "$*" >> "$CALLS"; exit 60 ;;
+esac
+SH
+chmod +x "$work/bin/curl"
+for backend in OpenSSL/3.5.5 LibreSSL/3.9.2; do
+    rm -f "$work/calls"
+    CALLS="$work/calls" HOME="$work" PATH="$work/bin:$PATH" BACKEND="$backend" \
+        sh "$script" sign-in https://core.invalid > "$work/out" 2>&1
+    if [ "$(wc -l < "$work/calls")" -ne 1 ]; then
+        echo "FAIL  verification failure retried"; fails=$((fails+1))
+    fi
+    if [ "$backend" = OpenSSL/3.5.5 ]; then
+        grep -Fq -- '--curves *MLKEM1024:*MLKEM768:X25519:' "$work/calls" &&
+        grep -q -- '--sigalgs mldsa65:' "$work/calls" &&
+        grep -q -- '--tls13-ciphers TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256 ' "$work/calls" &&
+        ! grep -Eq 'X25519MLKEM|AES_128' "$work/calls" ||
+            { echo "FAIL  wrong Core TLS offer"; fails=$((fails+1)); }
+    elif grep -q -- '--curves' "$work/calls"; then
+        echo "FAIL  unsupported ML-KEM flags"; fails=$((fails+1))
+    fi
+done
+
 serve() { # mode
     cat > "$work/core.py" <<'PY'
 import http.server, json, sys

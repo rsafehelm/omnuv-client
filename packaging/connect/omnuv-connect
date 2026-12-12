@@ -22,6 +22,26 @@ say()  { printf '%s\n' "$*"; }
 die()  { printf 'omnuv-connect: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# Keep the Core offer in sync with app/omnuv/coretls.h. Select options by
+# backend before sending a request. A TLS failure never triggers a retry
+# with a weaker offer. Ignore .curlrc even on older systems.
+core_curl() {
+    if curl -q --version | head -n 1 | grep -Eq ' OpenSSL/(3\.([5-9]|[1-9][0-9]+)|[4-9]\.[0-9]+)\.'; then
+        options=$(curl -q --help all)
+        case "$options" in
+            *--curves*--tls13-ciphers*)
+                set -- --curves '*MLKEM1024:*MLKEM768:X25519:P-256:P-384:P-521:X448:ffdhe2048:ffdhe3072:ffdhe4096:ffdhe6144:ffdhe8192' \
+                    --tls13-ciphers 'TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256' \
+                    --ciphers 'ECDHE+AESGCM:ECDHE+CHACHA20:DHE+AESGCM:DHE+CHACHA20:!AES128:!DSS' "$@"
+                # Earlier curl versions use OpenSSL 3.5's ML-DSA-first default.
+                case "$options" in
+                    *--sigalgs*) set -- --sigalgs 'mldsa65:mldsa87:mldsa44:ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:ed25519:ed448:rsa_pss_pss_sha256:rsa_pss_pss_sha384:rsa_pss_pss_sha512:rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha256:rsa_pkcs1_sha384:rsa_pkcs1_sha512' "$@" ;;
+                esac ;;
+        esac
+    fi
+    curl -q --globoff --connect-timeout 10 --max-time 30 "$@"
+}
+
 # sudo only where it is actually needed, and never silently.
 as_root() {
     if [ "$(id -u)" = 0 ]; then "$@"; else
@@ -263,7 +283,7 @@ key_leads_where() {
     # would not survive being written into JSON by printf.
     case "$1" in *[!A-Za-z0-9-]*) die "that does not look like a key from the Omnuv console" ;; esac
     have curl || die "curl is required"
-    reply=$(printf '{"key":"%s"}' "$1" | curl -sS -w '\n%{http_code}' -H 'content-type: application/json' \
+    reply=$(printf '{"key":"%s"}' "$1" | core_curl -sS -w '\n%{http_code}' -H 'content-type: application/json' \
         --data-binary @- "${CORE_URL%/}/v1/devices/key-info" 2>/dev/null) || reply="
 000"
     status=$(printf '%s' "$reply" | tail -n 1)
@@ -378,7 +398,7 @@ sign_in() {
         *) die "$core is not an https:// address, and a sign-in is never sent over plain http" ;;
     esac
     have curl || die "curl is required"
-    start=$(curl -fsS -H 'content-type: application/json' \
+    start=$(core_curl -fsS -H 'content-type: application/json' \
         -d "{\"client\":\"Omnuv Connect $VERSION on $(uname -s)\"}" \
         "$core/v1/auth/device") || die "could not reach $core"
     # Optional spaces around the colon: Core sends compact JSON, but a proxy or
@@ -409,7 +429,7 @@ sign_in() {
         # 5xx, ended the sign-in — perhaps after it had been approved. It is
         # asked again until the code expires; only Core saying no ends it, in
         # Core's own words (H23).
-        reply=$(curl -sS -w '\n%{http_code}' -H 'content-type: application/json' \
+        reply=$(core_curl -sS -w '\n%{http_code}' -H 'content-type: application/json' \
             -d "{\"device_code\":\"$device\"}" "$core/v1/auth/device/token" 2>/dev/null) \
             || reply="
 000"
