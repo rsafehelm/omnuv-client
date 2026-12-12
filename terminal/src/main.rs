@@ -178,6 +178,43 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
 
 // ---------- talking to Core ----------
 
+fn core_crypto() -> rustls::crypto::CryptoProvider {
+    use rustls::SignatureScheme;
+    use rustls::crypto::aws_lc_rs::{cipher_suite::*, default_provider, kx_group::*};
+    use rustls::pki_types::SignatureVerificationAlgorithm;
+    use std::sync::OnceLock;
+
+    // The provider defaults include hybrids. Offer only standalone KEMs
+    // followed by the groups used by deployed, pre-PQC endpoints.
+    let mut provider = default_provider();
+    provider.kx_groups = vec![MLKEM1024, MLKEM768, X25519, SECP256R1, SECP384R1];
+    provider.cipher_suites = vec![
+        TLS13_AES_256_GCM_SHA384,
+        TLS13_CHACHA20_POLY1305_SHA256,
+        TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+        TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+        TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+        TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+    ];
+
+    // rustls uses a static mapping in ClientHello preference order. Keep
+    // AWS-LC's verifier for each scheme and the platform's trust store.
+    type Mapping = (SignatureScheme, &'static [&'static dyn SignatureVerificationAlgorithm]);
+    static SCHEMES: OnceLock<Vec<Mapping>> = OnceLock::new();
+    let algorithms = &mut provider.signature_verification_algorithms;
+    algorithms.mapping = SCHEMES.get_or_init(|| {
+        let mut mapping = algorithms.mapping.to_vec();
+        mapping.sort_by_key(|(scheme, _)| match scheme {
+            SignatureScheme::ML_DSA_65 => 0,
+            SignatureScheme::ML_DSA_87 => 1,
+            SignatureScheme::ML_DSA_44 => 2,
+            _ => 3,
+        });
+        mapping
+    });
+    provider
+}
+
 async fn get<T: for<'de> Deserialize<'de>>(s: &Session, path: &str) -> Result<T> {
     let res = reqwest::Client::new()
         .get(url(s, path)?)
@@ -433,7 +470,7 @@ struct Parked {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    core_crypto().install_default().map_err(|_| anyhow::anyhow!("TLS provider already installed"))?;
     let cli = Cli::parse();
     let project = cli.project.clone().or_else(|| std::env::var("OMNUV_PROJECT").ok());
 
@@ -573,6 +610,27 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn core_tls_prefers_standalone_kems_and_ml_dsa() {
+        use rustls::{NamedGroup::*, SignatureScheme};
+        let provider = core_crypto();
+        let groups: Vec<_> = provider.kx_groups.iter().map(|g| g.name()).collect();
+        assert_eq!(groups, [MLKEM1024, MLKEM768, X25519, secp256r1, secp384r1]);
+        let signatures = provider.signature_verification_algorithms.supported_schemes();
+        assert_eq!(signatures[0], SignatureScheme::ML_DSA_65);
+        assert!(signatures.contains(&SignatureScheme::ECDSA_NISTP256_SHA256));
+        for suite in &provider.cipher_suites {
+            let name = format!("{:?}", suite.suite());
+            assert!(name.contains("AES_256_GCM") || name.contains("CHACHA20_POLY1305"), "{name}");
+        }
+        for kem in &provider.kx_groups[..2] {
+            let client = kem.start().unwrap();
+            let server = kem.start_and_complete(client.pub_key()).unwrap();
+            let secret = client.complete(&server.pub_key).unwrap();
+            assert_eq!(secret.secret_bytes(), server.secret.secret_bytes());
+        }
+    }
 
     fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
         move |k| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string())
