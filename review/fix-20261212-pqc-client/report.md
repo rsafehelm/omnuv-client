@@ -160,3 +160,146 @@ curl -V
 | 10:50:19 | Additional Linux QML, build, session, credentials | 114.74 s | QMLLINT=ok, 141 + 12 passed, 0 failed |
 
 The loopback ClientHello captures on Qt 6.10.2 and 6.11.2 with OpenSSL 3.5.5 both sent groups 4588, 29, 23, 30, 24, 25, 256, 257 and shares 4588 and 29. The CLI sent groups 29, 23, 24 and share 29. Both offered 4865 (AES-128). A scratch SSL_CONF and curl 8.18.0 probe instead sent pure shares 514 and 513 and signature 2309 first. OpenSSL rejected a trial signature list ending in DEFAULT, so any explicit list must use supported names. No network request left Atlas.
+
+## Fix log
+
+### Verdict
+
+**OK for local verification at 74ef63ff**, run `fix-20261212-pqc-client`. The gate passed all 35 steps in 24.50 s. **16 fixed, 1 not fixed, 0 disputed.** Nine exceptions remain. The audit was committed alone as `9c78e63d`. Changes were confined to this worktree. No external service, build rig or other repository was changed.
+
+All four tested TLS paths now support pure ML-KEM key exchange and ML-DSA authentication with a suitable issuer. A client preference cannot enforce the server's choice. Keep the off-by-default strict switch at the Core terminator. Existing classical groups and signatures are still in the offer. There is no second attempt with weaker settings. The tested paths require 256-bit AEAD, so an endpoint restricted to AES-128 would need a server change. Public chain availability and the live edge offer remain unverified.
+
+### Time split
+
+From the first recorded gate attempt at 10:48:11 UTC to the end of the last recorded TLS check at 11:19:24.685 was 31 min 13.685 s. This excludes initial reading and writing the final log. The harness does not expose a compatible model-time record here. The exact request-to-report time and model versus command split are unavailable. Timed runs overlap. Stage boundaries below are from the stamped logs, with durations rounded independently.
+
+### Commands
+
+All paths below are on Atlas. The same offline adapters and submodule contents were used for both gates. `$D/run` records each command, UTC output and exit status under `$D/<first argument>.log`. The scratch helpers are local to this run. They are outside the product. The negative checks used the then-current working copies or archived pre-fix objects. The committed tests cover request configuration and regressions. Packet capture, the temporary TLS issuers, CLI process comparisons and linker fault injection were additional local checks.
+
+```sh
+cd /home/rmartins/orca/workspaces/omnuv-client/fix-20261212-pqc-client
+export D="$HOME/.cache/codex-build/fix-20261212-pqc-client"
+source "$D/env"
+"$D/run" r1-before app/omnuv/test/checks.sh budget
+"$D/run" r1-after app/omnuv/test/checks.sh budget
+"$D/run" r3 cargo test --manifest-path terminal/Cargo.toml --offline -j 6
+"$D/run" r3build cargo build --locked --manifest-path terminal/Cargo.toml -j 6
+cargo tree -e features -i rustls --locked --manifest-path terminal/Cargo.toml
+cargo tree --locked -i ring --manifest-path terminal/Cargo.toml
+cargo tree --locked --target x86_64-pc-windows-gnu --manifest-path terminal/Cargo.toml -i rustls
+rustup target list --installed
+TESTS=coreTlsOffersOnlyStandaloneKemsBeforeClassicalGroups "$D/run" r2qt "$D/client" 'bash /tool/build.sh'
+"$D/run" r4 sh tests/connect/signin_test.sh
+"$D/run" r5before app/omnuv/test/checks.sh handlers
+"$D/run" r5 app/omnuv/test/checks.sh handlers
+"$D/run" r6 cargo test --locked --manifest-path terminal/Cargo.toml
+"$D/run" r7before sh tests/connect/signin_test.sh
+"$D/run" r7sh sh tests/connect/signin_test.sh
+"$D/run" r7cli cargo build --locked --manifest-path terminal/Cargo.toml
+"$D/run" r7cli202 python3 "$D/device.py"
+TESTS="pendingPollExpiresEvenIfTheNextRequestNeverFinishes aCodePastItsTimeStopsWaiting aPollThatFailsInPassingKeepsWaiting" "$D/run" r7qt "$D/client" 'bash /tool/build.sh'
+"$D/run" r8before cargo test --locked --manifest-path terminal/Cargo.toml
+"$D/run" r8shbefore sh tests/connect/signin_test.sh
+"$D/run" r8 cargo test --locked --manifest-path terminal/Cargo.toml
+"$D/run" r8sh sh tests/connect/signin_test.sh
+"$D/run" r14 cargo test --locked --manifest-path terminal/Cargo.toml
+TESTS="gameStreamQueriesStayOutOfLogsAndErrors aPairingHashWithoutTheChallengeCannotAdvance automaticPinRequiresCoresMatchingAddress lateHealthRepliesCannotReplaceTheLatestReading" "$D/run" qt-before "$D/client" 'bash /tool/negative.sh'
+TESTS="gameStreamQueriesStayOutOfLogsAndErrors aPairingHashWithoutTheChallengeCannotAdvance automaticPinRequiresCoresMatchingAddress lateHealthRepliesCannotReplaceTheLatestReading pendingPairingCanArriveLateAndCancellationStopsRetries cancellingPairingAbortsOutstandingCredentialRequest" "$D/run" qt-after "$D/client" 'bash /tool/build.sh'
+"$D/client" 'make -j8 >/tmp/r11make.log 2>&1 || { grep -E "error:|failed" /tmp/r11make.log | head -10; exit 1; }; echo build-ok'
+TESTS="pairingRandomnessFailureStopsBeforeTheFirstRequest aTrustedReplacementCannotBypassTheGameStreamPin" "$D/run" pin-before "$D/client" 'bash /tool/pin.sh'
+TESTS="pairingRandomnessFailureStopsBeforeTheFirstRequest aTrustedReplacementCannotBypassTheGameStreamPin" "$D/run" pin-before2 "$D/client" 'bash /tool/pin.sh'
+"$D/run" r11-before "$D/client" 'bash /tool/oldrand.sh'
+"$D/run" r13 cargo test --locked --manifest-path terminal/Cargo.toml
+"$D/run" r13retry cargo test --locked --manifest-path terminal/Cargo.toml
+"$D/run" r13latest cargo test --locked --manifest-path terminal/Cargo.toml
+TESTS="copiedSshCommandUsesTheValidatedInstanceAlias sshIsRefusedWithoutTheMachinesId" "$D/run" qt-r13 "$D/client" 'bash /tool/build.sh'
+git grep -n -E 'moonlight-qt-deps|windows-x64\.zip|windows-ARM64\.zip|macos-universal\.zip|steamlink\.zip' -- ':!review/**'
+TESTS="aTrustedReplacementCannotBypassTheGameStreamPin gameStreamQueriesStayOutOfLogsAndErrors" "$D/run" pin-after "$D/client" 'bash /tool/build.sh'
+"$D/run" qt-final "$D/client" 'bash /tool/build.sh'
+"$D/run" final app/omnuv/test/checks.sh
+"$D/run" go-final "$D/go" 'go test -count=1 ./...'
+git archive 9574a899 terminal packaging/connect/omnuv-connect | tar -xf - -C "$D/pre"
+"$D/run" cli-pre cargo build --offline --locked --target-dir "$D/prebuild" --manifest-path "$D/pre/terminal/Cargo.toml" -j4
+"$D/run" cli-debug cargo build --offline --locked --manifest-path terminal/Cargo.toml -j4
+"$D/run" cli-proofs python3 "$D/client_cases.py"
+"$D/run" cli-release cargo build --offline --locked --release --manifest-path terminal/Cargo.toml -j8
+"$D/run" captured python3 "$D/tls/offer_compare.py"
+"$D/qt" 'cd tls; g++ -std=c++17 -DACTUAL -include /w/app/omnuv/coretls.h hello.cpp $(pkg-config --cflags --libs Qt6Network) -o qactual; python3 hello.py ./qactual'
+"$D/run" verify-qt610 "$D/qt" 'cd tls; python3 verify.py ./qactual'
+"$D/run" qtls611 "$D/client" 'cd /tool; umask 077; export PKG_CONFIG_PATH="$OMNUV_QT/lib/pkgconfig"; g++ -std=c++17 -DACTUAL -include /src/app/omnuv/coretls.h hello.cpp $(pkg-config --cflags --libs Qt6Network) -o qactual; python3 hello.py ./qactual; bash makecerts; python3 verify.py ./qactual'
+(cd "$D/tls"; "$D/run" verify-release python3 release.py cli curl)
+git diff --check 9574a899 HEAD
+```
+
+### Timeline and baseline comparison
+
+| UTC on 12 December | Stage | Baseline | Final | Output at 74ef63ff |
+|---|---|---:|---:|---|
+| 11:17:10.620 | Linux QML, application and test builds through session test link | 77.73 s | 35.24 s | QMLLINT=ok and BUILT |
+| 11:17:13.313 | Budget | 22/22 | 22/22 in 2.95 s | within budget, 234 files versus 230 |
+| 11:17:16.261 | Handlers | 9/9 | 9/9 in 16.36 s | all cases hold |
+| 11:17:32.617 | Linux tunnel | pass | pass in 1.10 s | cached, repeated below |
+| 11:17:33.716 | Windows and macOS Go vet | pass | pass in 1.19 s | exit 0 |
+| 11:17:34.902 | PowerShell machine installer | pass | pass in 2.71 s | exit 0 |
+| 11:17:37.615 | Locked Rust tests | 8/8 | 13/13 in 0.18 s | 0 failed |
+| 11:17:45.857 | Linux session suite | 141/141 | 149/149 in 32.08 s of QtTest | 0 failed, 0 skipped |
+| 11:18:18.016 | Credential suite build and run | 12/12 | 12/12 in 7.37 s | 0 failed, 0 skipped |
+| 11:18:20.432 | Fresh Linux tunnel test | 0.561 s Go runtime | 3.74 s wall | ok, 0.574 s Go runtime |
+
+The slowest final gate step was shell sign-in at 6.24 s, including actual device poll intervals. Baseline's slowest step was the cross-platform Go vet. Build caches were warm on repeat. The additional Qt run took 74.77 s overall, compared with 114.74 s cold. The locked optimized Linux CLI built in 33.25 s from 11:17:28.974.
+
+### Machines
+
+Atlas alone ran the gates, Rust builds and loopback fixtures, including local host-network containers for the Qt build, Go and PowerShell. The containers used cached images, no pulls and disk-backed scratch. No production trust or identity material was used. The Windows target dependency graph resolved offline. Only the Linux Rust target was installed. The native platform limitations in Confidence still apply, including MinGW cross-build, native verifier, packaging and actual remote peer behavior.
+
+### Findings and proof
+
+| ID | Status | Commit | Result and proof |
+|---|---|---|---|
+| R1 | fixed | `3bb26930` | The new report failed the original comparison at 10:57:51.618. The exact path passed at 10:58:00.253. Other paths still need their own justification. |
+| R2 | fixed | `d7d9feb2` | Per-request OpenSSL options on Core API, health and enrolment. The focused Qt test and both Qt loopback probes passed. |
+| R3 | fixed | `9fcfe929` | Installed the explicit AWS-LC provider before constructing reqwest. Both standalone KEM round trips, captured release offer, verified handshakes and negative endpoints passed. |
+| R4 | fixed | `edf324d1` | Unix curl selects supported flags before sending, suppresses curlrc and makes no downgrade retry. The stub saw one attempt. Compared the old and new sign-in offers and tested the actual shell helper over TLS. |
+| R5 | fixed | `5417f2c3` | Both wrappers validate and forward the approved Core. PowerShell and Qt prevent redirected setup-key POSTs. Five shell failures before the fix, all nine handler steps passed afterwards including a 307. |
+| R6 | fixed | `c321fc41` | Canonicalize login and saved origins, require a match and disable redirects on every CLI request. The old CLI sent a request to an override origin and replayed a redirected POST to /other. The final CLI did neither. |
+| R7 | fixed | `80b6e739` | Expiry covers repeated 202 responses and pending calls. Unix curl reads the code on stdin. The original shell timed out at the external limit, then the fixture expired normally. Checked CLI timeout and delayed Qt reply. |
+| R8 | fixed | `c6a8b7dc` | Absolute config roots and private file replacement. Two Rust assertions and the shell link test failed before. Both clients left the target untouched afterwards. |
+| R9 | fixed | `5651e1b7` | Omit query data at GameStream request and error sources. Redact before debugger output. The synthetic secret reached the local HTTP peer and stayed out of the captured log and exception. |
+| R10 | fixed | `6d392a7b` | Binary hash prefix, whole blocks, complete hash plus challenge, initialized legacy padding. With a hash-only reply the old worker advanced. The fixed worker unpaired at stage 2. |
+| R11 | fixed | `8e5966fb` | Check key and certificate operations, EVP, random bytes and stream setup. The pairing worker catches local failures. With RAND_bytes forced to fail on a 16-byte request the original object sent a request. The patched one stopped before sending. Stream hardware and all individual EVP failure paths were not exercised. |
+| R12 | fixed | `1ef6aff2` | A missing or mismatched Core address prevents automatic PIN delivery. Redirects disabled. The prior fixture recorded a request for a missing IP. With the fix only the match proceeded, and cancellation still passed. |
+| R13 | fixed | `d5c41d14` | Alias includes the whole ID, copied/displayed targets are validated and ambiguous hosts refused. The rendered card showed the expected command. Checked its offscreen render. The old CLI printed malformed SSH input, the fixed one refused it. No SSH connection was made. |
+| R14 | fixed | `2c7f2bcd` | Safe byte boundaries and preservation of unexpected values. The pre-fix CLI exited 101 on both short event and non-ASCII wait timestamps. Both returned 0 on the same fixtures after the change. |
+| R15 | fixed | `cbd66c1c` | Only the latest check for the current address updates health. The old callback replaced a newer success. Out-of-order replies now leave the success and its original stamp untouched. |
+| R16 | **not fixed** | — | The only matches for the v15 archives are the two fetch scripts. There is no independently authenticated digest for windows-x64.zip, windows-ARM64.zip, macos-universal.zip or steamlink.zip here. Obtain and authenticate all four before pinning them. Guessing values would break builds. Hashing the same untrusted download would not authenticate it. |
+| R17 | fixed | `74ef63ff` | Force a fresh connection, restrict trust to the saved leaf, compare it at encryption and completion, disable redirects. A trusted alternate leaf succeeded in the old test. Now the matching pin sends one request and the changed pin sends none. |
+
+### TLS evidence and dependency delta
+
+The server bound only to 127.0.0.1. OpenSSL 3.5.5 generated disposable root and server certificates with the IP SAN. For each positive case the server had to receive an HTTP request over verified TLS. Rejection cases had to fail without an HTTP request. The Qt probes compiled the production request helper into a QNetworkAccessManager harness. The shell probes used the wrapper's actual function. A separate capture checked the full sign-in wrapper and CLI executables.
+
+| TLS 1.3 endpoint | Linux release CLI | Qt 6.10.2 | Qt 6.11.2 | curl 8.18.0 |
+|---|---|---|---|---|
+| ML-KEM-1024, ML-DSA-65 leaf and CA, AES-256-GCM | pass | pass | pass | pass |
+| ML-KEM-768, ML-DSA-65 leaf and CA, AES-256-GCM | pass | pass | pass | pass |
+| P-256 exchange and chain during transition | pass | pass | pass | pass |
+| X25519MLKEM768 as the only group | refused | refused | refused | refused |
+| ML-KEM-1024 with an untrusted ML-DSA issuer | refused | refused | refused | refused |
+| ML-KEM-768 with AES-128 as the only suite | refused | refused | refused | refused |
+
+All four offers started with groups 514 and 513, signature 2309 and suites 4866 and 4867. The CLI sent share 514 and accepted a TLS HelloRetryRequest for 513. OpenSSL sent both. Neither hybrid groups nor AES-128 suites appeared. These results cover the tested clients only. E1–E9 still apply, including inherited third-party hybrid defaults. No hybrid was enabled here.
+
+The CLI keeps reqwest 0.13.5, rustls 0.23.45, rustls-platform-verifier 0.7.0 and rustls-webpki 0.103.15. The direct rustls minimum now matches the tested lock. Its `aws_lc_rs` feature replaces `ring`. See the installed rustls source `src/crypto/aws_lc_rs/mod.rs:181,236,247` and `pq/mod.rs:52` for the verifier map and pure groups. The Linux dependency tree has no active ring. New lock entries are aws-lc-rs 1.19.0, aws-lc-sys 0.47.0 and their build dependencies cmake 0.1.58, dunce 1.0.5, fs_extra 1.3.0, getrandom 0.4.3, jobserver 0.1.35, pkg-config 0.3.34 and r-efi 6.0.0. The MinGW recipe includes CMake and NASM for AWS-LC's Windows build paths. See aws-lc-sys `builder/main.rs:910,1155,1475` and `builder/cmake_builder.rs:410,514`. No Qt, OpenSSL, Go, NetBird or submodule pin changed.
+
+The upstream edits are `app/backend/nvhttp.cpp` for R9/R17, `app/main.cpp` for R9, `app/backend/nvpairingmanager.cpp` for R10/R11 and `app/backend/identitymanager.cpp`, `app/backend/computermanager.cpp` and `app/streaming/session.cpp` for R11. Only nvhttp.cpp and identitymanager.cpp needed new exact budget entries for upstream sources. See CHANGES.omnuv.md for the dated notice.
+
+### Errors and retries
+
+- Initial empty submodule directories and the failed SSL_CONF trial ending in DEFAULT are recorded above. The budget rejected the named report in 0.11 s and accepted the exact exception in 2.72 s.
+- The handler test at 11:04:26 took 7.40 s and failed on invalid addresses reaching curl and a missing forwarded Core. The first scripted PowerShell edit missed its text anchor. The corrected edit and rerun at 11:05:07 passed in 13.86 s.
+- The pending shell fixture at 11:06:02 returned 124 under the external timeout. Its rerun at 11:06:37 passed in 6.03 s. The two Rust failures and the shell failure at 11:07:21–22 came from the deliberate relative-root and symlink cases. They passed from 11:08:13 in 1.07 s and 6.15 s respectively.
+- The four negative Qt cases for R9/R10/R12/R15 failed as intended at 11:09:33 in 33.97 s. The 11:10:31 rerun passed all eight QtTest entries in 52.27 s wall time.
+- The first pin fixture at 11:12:41 did not compile because it called private getSslCertificate(). Using the public PEM getter fixed the fixture. The 11:13:19 rerun proved R11's stop and exposed R17's missing exception. Linking the old pairing object at 11:14:12 reproduced the R11 timeout instead of an immediate local failure. The pin rerun at 11:16:06 passed in 41.71 s.
+- The first CLI command assertion at 11:13:03 caught a dollar sign introduced by the edit helper in place of the SSH separator. Restoring the at sign passed at 11:13:17. The subsequent duplicate-host case and final suite passed.
+- The capture-only listener closed after reading ClientHello, producing curl exit 35 from unexpected EOF. The separate complete TLS tests above distinguish an expected rejection from a broken client. Linux offscreen Qt emitted the same tray and scene-graph warnings seen at baseline. Neither suite skipped tests.
