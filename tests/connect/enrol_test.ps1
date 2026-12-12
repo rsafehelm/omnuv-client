@@ -28,6 +28,8 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_POST(self):
         asked = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))))
+        if mode == "redirect" and self.path != "/other":
+            self.send_response(307); self.send_header("Location", "/other"); self.end_headers(); return
         if mode == "foreign": return self.reply(404, {"error": "not found"})
         if mode == "down": return self.reply(503, {"error": "unavailable"})
         return self.reply(200, {"device": "laptop", "network": "lab-net", "project": "Render",
@@ -50,6 +52,9 @@ function Case($name, $mode, [switch]$Yes, $want, [switch]$Runs) {
     } catch { $_.ToString() }
     Stop-Process -Id $p.Id
     $didRun = Test-Path $ran
+    if ($didRun -and -not (Get-Content $ran -Raw).Contains("--core-url $url")) {
+        "FAIL  the client did not receive the approved Core"; $script:fails++
+    }
     if ($didRun -eq [bool]$Runs -and $out -match [regex]::Escape($want)) { "ok    $name" }
     else { "FAIL  $name (client ran: $didRun): $out"; $script:fails++ }
 }
@@ -60,6 +65,7 @@ Case 'no window and no -Yes'          usable      'run again with -Yes'
 Case 'a key this Core did not issue'  foreign -Yes 'did not issue that key'
 Case 'a spent key'                    spent -Yes   'already been used'
 Case 'Core not answering'             down -Yes    'could not ask'
+Case 'Core redirect'                  redirect -Yes 'could not ask'
 
 Remove-Item -Recurse -Force $work
 if ($fails -eq 0) { 'all cases hold' } else { "$fails case(s) failed" }

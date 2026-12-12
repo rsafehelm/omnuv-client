@@ -275,10 +275,8 @@ key_leads_where() {
     # built address with itself and refused every enrolment that did not pass
     # the address again by hand (found on the Linux rig, 24 September 2026).
     case "$CORE_URL" in ''|@*@) die "no Omnuv address was built into this package; pass --core-url" ;; esac
-    case "$(origin_of "$CORE_URL")" in
-        https://*|http://127.*|'http://[::1]'*) ;;
-        *) die "$CORE_URL is not an https:// address, and a key is never sent over plain http" ;;
-    esac
+    CORE_URL=$(origin_of "$CORE_URL")
+    [ -n "$CORE_URL" ] || die "a key needs an https:// Core origin or a loopback address"
     # A key is letters, digits and dashes; anything else is not one, and
     # would not survive being written into JSON by printf.
     case "$1" in *[!A-Za-z0-9-]*) die "that does not look like a key from the Omnuv console" ;; esac
@@ -349,7 +347,7 @@ enrol() {
     # **Forwarded, not reimplemented**, as omnuv-connect.ps1 does: the
     # client asks the tunnel service, which holds the network. The key goes
     # on its standard input, never its command line.
-    printf '%s\n' "$key" | "$BUNDLED" enrol --key-stdin --management-url "$MANAGEMENT_URL" \
+    printf '%s\n' "$key" | "$BUNDLED" enrol --key-stdin --management-url "$MANAGEMENT_URL" --core-url "$CORE_URL" \
         || die "the device did not join. Check the key has not already been used."
     say ""
     say "Connected. Your machines are reachable by name, for example:"
@@ -367,15 +365,31 @@ enrol() {
 # person downloaded.
 # The Core a token is kept for, spelled as the app spells it
 # (OmnuvCredentials::origin): scheme and host lower-cased, no user info, path,
-# query or fragment, and no default port. Empty for anything not http(s).
+# query or fragment, and no default port. Reject extra URL components before
+# either curl or the bundled client can interpret the input differently.
 origin_of() {
-    scheme=$(printf '%s' "$1" | sed -n 's#^\([A-Za-z][A-Za-z0-9+.-]*\)://.*#\1#p' | tr 'A-Z' 'a-z')
-    case "$scheme" in http|https) ;; *) return 0 ;; esac
-    hostport="${1#*://}"; hostport="${hostport%%/*}"; hostport="${hostport%%\?*}"; hostport="${hostport%%#*}"
-    hostport="${hostport##*@}"; hostport=$(printf '%s' "$hostport" | tr 'A-Z' 'a-z')
-    case "$scheme:$hostport" in https:*:443) hostport="${hostport%:443}" ;; http:*:80) hostport="${hostport%:80}" ;; esac
-    [ -n "${hostport%%:*}" ] || return 0
-    printf '%s://%s' "$scheme" "$hostport"
+    printf '%s\n' "$1" | LC_ALL=C awk '
+        NR == 1 {
+            url = tolower($0)
+            sub(/\/$/, "", url)
+            if (url !~ /^https?:\/\/([a-z0-9._-]+|\[[0-9a-f:.]+\])(:[0-9]+)?$/) exit
+            scheme = url ~ /^https:/ ? "https" : "http"
+            host = substr(url, length(scheme) + 4)
+            port = ""
+            if (match(host, /:[0-9]+$/)) {
+                number = substr(host, RSTART + 1) + 0
+                if (number < 1 || number > 65535) exit
+                host = substr(host, 1, RSTART - 1)
+                if (number != (scheme == "https" ? 443 : 80)) port = ":" number
+            }
+            if (scheme == "http" && host != "[::1]") {
+                if (split(host, octet, "[.]") != 4 || octet[1] !~ /^127$/) exit
+                for (i = 2; i <= 4; i++)
+                    if (octet[i] !~ /^(0|[1-9][0-9]?[0-9]?)$/ || octet[i] > 255) exit
+            }
+            origin = scheme "://" host port
+        }
+        END { if (NR == 1) printf "%s", origin }'
 }
 
 # Where the app reads that Core's token (credentials.cpp, filePath): the first
@@ -390,13 +404,8 @@ sign_in() {
     core="${1:-$CORE_URL}"
     [ -n "$core" ] || die "usage: omnuv-connect sign-in <https://core-address>"
     origin=$(origin_of "$core")
-    [ -n "$origin" ] || die "$core is not an http(s) address"
-    # A token that never expires is not sent in the clear, except to this
-    # machine (H2; the app's OmnuvCredentials::secureCore).
-    case "$origin" in
-        https://*|http://127.*|'http://[::1]'*) ;;
-        *) die "$core is not an https:// address, and a sign-in is never sent over plain http" ;;
-    esac
+    [ -n "$origin" ] || die "sign-in needs an https:// Core origin or a loopback address"
+    core=$origin
     have curl || die "curl is required"
     start=$(core_curl -fsS -H 'content-type: application/json' \
         -d "{\"client\":\"Omnuv Connect $VERSION on $(uname -s)\"}" \
