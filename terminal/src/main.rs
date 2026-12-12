@@ -137,11 +137,34 @@ fn load_session(core_override: Option<String>, project: Option<String>) -> Resul
     let path = config_path()?;
     let raw = std::fs::read_to_string(&path)
         .with_context(|| format!("not signed in: run `omnuv login` (looked in {})", path.display()))?;
-    let v: serde_json::Value = serde_json::from_str(&raw)?;
+    parse_session(&raw, core_override.as_deref(), project)
+}
+
+fn core_origin(raw: &str) -> Result<String> {
+    let url = reqwest::Url::parse(raw).context("invalid Core address")?;
+    let host = url.host_str().context("missing Core host")?;
+    let loopback = host.trim_matches(['[', ']']).parse::<std::net::IpAddr>()
+        .is_ok_and(|ip| ip.is_loopback());
+    if !(url.scheme() == "https" || (url.scheme() == "http" && loopback))
+        || !url.username().is_empty() || url.password().is_some()
+        || url.path() != "/" || url.query().is_some() || url.fragment().is_some()
+        || raw.contains(['@', '\\']) || raw.chars().any(char::is_whitespace)
+    {
+        bail!("use an HTTPS Core origin or a loopback address");
+    }
+    Ok(url.origin().ascii_serialization())
+}
+
+fn parse_session(raw: &str, core_override: Option<&str>, project: Option<String>) -> Result<Session> {
+    let v: serde_json::Value = serde_json::from_str(raw)?;
+    let core = core_origin(v["core"].as_str().context("no core address recorded")?)?;
+    if let Some(other) = core_override {
+        if core_origin(other)? != core {
+            bail!("signed in to another Core. Run `omnuv login` for this deployment");
+        }
+    }
     Ok(Session {
-        core: core_override
-            .or_else(|| v["core"].as_str().map(str::to_string))
-            .context("no core address recorded")?,
+        core,
         token: v["token"].as_str().context("no token recorded")?.to_string(),
         project,
     })
@@ -215,8 +238,15 @@ fn core_crypto() -> rustls::crypto::CryptoProvider {
     provider
 }
 
+fn core_client() -> Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(30))
+        .build()?)
+}
+
 async fn get<T: for<'de> Deserialize<'de>>(s: &Session, path: &str) -> Result<T> {
-    let res = reqwest::Client::new()
+    let res = core_client()?
         .get(url(s, path)?)
         .bearer_auth(&s.token)
         .send()
@@ -376,15 +406,18 @@ struct Pending {
 }
 
 async fn login(core: &str) -> Result<()> {
-    let http = reqwest::Client::new();
-    let start: Pending = http
+    let core = core_origin(core)?;
+    let http = core_client()?;
+    let response = http
         .post(format!("{core}/v1/auth/device"))
         .json(&serde_json::json!({ "client": format!("omnuv command line {} on {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS) }))
         .send()
         .await
-        .with_context(|| format!("could not reach {core}"))?
-        .json()
-        .await?;
+        .with_context(|| format!("could not reach {core}"))?;
+    if !response.status().is_success() {
+        bail!("could not start sign-in ({})", response.status());
+    }
+    let start: Pending = response.json().await?;
 
     println!();
     println!("  Open {} and enter this code:", start.verification_uri);
@@ -411,7 +444,7 @@ async fn login(core: &str) -> Result<()> {
             s if s.is_success() => {
                 let v: serde_json::Value = res.json().await?;
                 let token = v["token"].as_str().context("no token in the reply")?;
-                save_session(core, token)?;
+                save_session(&core, token)?;
                 println!("\n\n  Signed in. Take this access back any time in the console, under Network.");
                 return Ok(());
             }
@@ -559,7 +592,7 @@ async fn main() -> Result<()> {
             if let Some(model) = &l.gpu {
                 body["gpu"] = serde_json::json!({ "model": model, "count": 1 });
             }
-            let res = reqwest::Client::new()
+            let res = core_client()?
                 .post(url(&s, "/v1/instances")?)
                 .bearer_auth(&s.token)
                 .json(&body)
@@ -593,7 +626,7 @@ async fn main() -> Result<()> {
                     bail!("not deleted");
                 }
             }
-            let res = reqwest::Client::new()
+            let res = core_client()?
                 .delete(url(&s, &format!("/v1/instances/{}", m.id))?)
                 .bearer_auth(&s.token)
                 .send()
@@ -610,6 +643,42 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credentials_stay_with_the_approved_origin() {
+        let saved = r#"{"core":"https://EXAMPLE.invalid:443/","token":"fixture"}"#;
+        let core = "https://example.invalid";
+        assert_eq!(parse_session(saved, Some(core), None).unwrap().core, core);
+        for other in ["https://other.invalid", "https://example.invalid:444", "http://127.0.0.1"] {
+            assert!(parse_session(saved, Some(other), None).is_err());
+        }
+        for bad in ["http://127.invalid", "http://localhost", "https://user@example.invalid",
+                    "https://example.invalid/?a", "https://example.invalid/path", "http://[::2]"] {
+            assert!(core_origin(bad).is_err(), "{bad}");
+            let saved = serde_json::json!({"core":bad,"token":"fixture"});
+            assert!(parse_session(&saved.to_string(), None, None).is_err());
+        }
+        assert!(core_origin("http://[::1]:8000").is_ok());
+        assert!(core_origin("http://127.0.0.1:8000").is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_redirect_cannot_replay_a_post() {
+        use std::io::{Read, Write};
+        let _ = core_crypto().install_default();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut buf = [0; 1024];
+            assert!(socket.read(&mut buf).unwrap() > 0);
+            socket.write_all(b"HTTP/1.1 307 Temporary Redirect\r\nLocation: /other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+        });
+        let response = core_client().unwrap().post(format!("http://{addr}/login"))
+            .body("fixture").send().await.unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
+        server.join().unwrap();
+    }
 
     #[test]
     fn core_tls_prefers_standalone_kems_and_ml_dsa() {
