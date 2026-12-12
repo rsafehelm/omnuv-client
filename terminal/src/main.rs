@@ -350,6 +350,28 @@ fn address(m: &Machine) -> Option<&str> {
     m.private_host.as_deref().or(m.private_name.as_deref()).filter(|a| !a.is_empty())
 }
 
+fn ssh_command(list: &[Machine], key: &str) -> Result<String> {
+    let m = pick_machine(list, key)?;
+    let Some(host) = address(m).filter(|_| m.private_ip.is_some()) else {
+        bail!("{} has no private address yet; it may still be starting", m.name);
+    };
+    if list.iter().filter_map(address).filter(|name| name.eq_ignore_ascii_case(host)).count() != 1 {
+        bail!("more than one machine has this SSH host");
+    }
+    let user = &m.default_user;
+    let valid_user = user.len() <= 32
+        && user.as_bytes().first().is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_')
+        && user.bytes().all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c));
+    let valid_host = host.len() <= 253 && host.split('.').all(|label| {
+        (1..=63).contains(&label.len()) && !label.starts_with('-') && !label.ends_with('-')
+            && label.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+    });
+    if !is_uuid(&m.id) || !valid_user || !valid_host {
+        bail!("invalid machine ID, login or SSH host");
+    }
+    Ok(format!("ssh -o HostKeyAlias=omnuv-{} {user}@{host}", m.id))
+}
+
 #[derive(Deserialize)]
 struct Project {
     id: String,
@@ -551,15 +573,7 @@ async fn main() -> Result<()> {
         }
         Command::Ssh { machine: key } => {
             let s = session(cli.core, project.clone()).await?;
-            let m = machine(&s, &key).await?;
-            let Some(at) = address(&m).filter(|_| m.private_ip.is_some()) else {
-                bail!("{} has no private address yet; it may still be starting", m.name);
-            };
-            // Printed rather than executed: this way it composes, and nobody is
-            // surprised by a program that suddenly opens a shell. Keyed by the
-            // machine's id, so a machine made again under an old name is never
-            // trusted with the old one's host key.
-            println!("ssh -o HostKeyAlias=omnuv-{} {}@{at}", m.id, m.default_user);
+            println!("{}", ssh_command(&machines(&s).await?, &key)?);
             Ok(())
         }
         Command::Console { machine: key } => {
@@ -816,6 +830,26 @@ mod tests {
         let twins = vec![p(A, "lab", "lab"), p(B, "lab", "lab-2")];
         let err = pick_project(&twins, "lab").unwrap_err().to_string();
         assert!(err.contains(A) && err.contains(B), "{err}");
+    }
+
+    #[test]
+    fn printed_ssh_uses_a_whole_id_and_safe_fields() {
+        let mut m = mach(A, "gaming", "Running");
+        m.private_ip = Some("10.210.0.11".into());
+        m.private_name = Some("gaming-123.internal".into());
+        assert_eq!(ssh_command(std::slice::from_ref(&m), "gaming").unwrap(), format!("ssh -o HostKeyAlias=omnuv-{A} ubuntu@gaming-123.internal"));
+        m.private_host = Some("gaming.invalid\nother".into());
+        assert!(ssh_command(std::slice::from_ref(&m), "gaming").is_err());
+        m.private_host = None;
+        m.default_user = "-o".into();
+        assert!(ssh_command(std::slice::from_ref(&m), "gaming").is_err());
+        m.default_user = "ubuntu".into();
+        m.id = "short".into();
+        assert!(ssh_command(std::slice::from_ref(&m), "gaming").is_err());
+        m.id = A.into();
+        let mut other = mach(B, "another", "Running");
+        other.private_name = Some("GAMING-123.internal".into());
+        assert!(ssh_command(&[m, other], A).is_err());
     }
 
     #[test]

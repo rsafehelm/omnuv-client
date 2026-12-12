@@ -523,7 +523,7 @@ ItemDelegate {
             // ---- A plain machine: the ssh line, or Core's reason --------
             RowLayout {
                 Layout.fillWidth: true
-                visible: card.shell && model.shortHost !== "" && !card.attention && !card.stopped
+                visible: sshLine.text !== "" && card.shell && model.shortHost !== "" && !card.attention && !card.stopped
                 spacing: 8
                 Rectangle {
                     Layout.fillWidth: true
@@ -531,6 +531,7 @@ ItemDelegate {
                     radius: 8
                     color: Theme.fillSubtle
                     Label {
+                        id: sshLine
                         anchors.fill: parent
                         anchors.leftMargin: 10
                         anchors.rightMargin: 10
@@ -538,7 +539,7 @@ ItemDelegate {
                         // The name by id, as the web's (the parity sheet: the
                         // desktop showed `<name>-<project8>.internal`, a name a
                         // newer machine can take); shortened in the middle.
-                        text: "ssh " + model.user + "@" + model.host
+                        text: card.shell ? Omnuv.sshCommand(model.host, model.user) : ""
                         font.family: Theme.monoFamily
                         font.pixelSize: 12
                         elide: Label.ElideMiddle
@@ -548,7 +549,7 @@ ItemDelegate {
                     flat: true
                     text: qsTr("Copy command")
                     Accessible.name: qsTr("Copy the ssh command for %1").arg(model.name)
-                    onClicked: { Omnuv.copyText("ssh " + model.user + "@" + model.host); copied.show() }
+                    onClicked: { Omnuv.copyText(sshLine.text); copied.show() }
                 }
             }
             Label {

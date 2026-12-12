@@ -355,6 +355,51 @@ private slots:
         QCOMPARE(probe.core(),omnuv::Reading::Pass);
         QCOMPARE(probe.takenAt(),at);
     }
+    void copiedSshCommandUsesTheValidatedInstanceAlias() {
+        HeldServer server; qputenv("OMNUV_FIXTURE_URL",server.url()); OmnuvSession s;
+        const QString host="rig-7a1b2c3d.internal", id="6f1c2d4e-0000-4000-8000-00000000000a";
+        const QString command="ssh -oHostKeyAlias=omnuv-"+id+" ubuntu@"+host;
+        s.machines()->replace({machine(qPrintable(id),qPrintable(host))});
+        QCOMPARE(s.sshCommand(host,"ubuntu"),command);
+        QVERIFY(s.sshCommand(host,"ubuntu\n").isEmpty());
+        QVERIFY(s.sshCommand(host+"\n","ubuntu").isEmpty());
+        QVERIFY(s.sshCommand("unknown.internal","ubuntu").isEmpty());
+
+        QFile file("/src/app/omnuv/MachineCard.qml"); QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto text=QString::fromUtf8(file.readAll());
+        const auto begin=text.indexOf("            RowLayout {",text.indexOf("// ---- A plain machine: the ssh line"));
+        const auto end=text.indexOf("\n            Label {",begin);
+        QVERIFY(begin>=0 && end>begin);
+        auto row=text.mid(begin,end-begin).replace("Omnuv.","sample.");
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::Software); QQuickView view;
+        view.engine()->rootContext()->setContextProperty("sample",&s);
+        QQmlComponent component(view.engine());
+        component.setData((R"(import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+Rectangle {
+    id: card
+    width: 520; height: 66
+    property bool shell: true
+    property bool stopped: false
+    property bool attention: false
+    property var model: ({name:"rig",shortHost:"rig",host:"rig-7a1b2c3d.internal",user:"ubuntu"})
+    property alias shown: sshLine.text
+    QtObject { id: copied; function show() {} }
+    ColumnLayout { anchors.fill: parent; anchors.margins: 12
+)" + row + "\n}\n}").toUtf8(),QUrl("qrc:/omnuv/SshTest.qml"));
+        QTRY_VERIFY_WITH_TIMEOUT(!component.isLoading(),2000);
+        QVERIFY2(component.isReady(),qPrintable(component.errorString()));
+        auto object=component.create(); QVERIFY2(object,qPrintable(component.errorString()));
+        view.setContent(QUrl("qrc:/omnuv/SshTest.qml"),&component,object); view.show();
+        QTRY_COMPARE(object->property("shown").toString(),command);
+        QTest::qWait(150);
+        QVERIFY(view.grabWindow().save(qEnvironmentVariable("OMNUV_TEST_ARTIFACT_DIR",QDir::tempPath())+"/ssh.png"));
+        s.machines()->replace({machine(qPrintable(id),qPrintable(host)),machine("6f1c2d4e-0000-4000-8000-00000000000b",qPrintable(host.toUpper()))});
+        QVERIFY(s.sshCommand(host,"ubuntu").isEmpty());
+        s.machines()->replace({machine(qPrintable(id+" "),qPrintable(host))});
+        QVERIFY(s.sshCommand(host,"ubuntu").isEmpty());
+    }
     void pairingCertificateWaitIsBoundedAgainstSilentLocalPeer() {
         HeldServer server;
         NvComputer computer{};
