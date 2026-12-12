@@ -596,9 +596,8 @@ signals:
 private:
     void run()
     {
-        NvPairingManager pairingManager(m_Computer, m_Cancel);
-
         try {
+           NvPairingManager pairingManager(m_Computer, m_Cancel);
            NvPairingManager::PairState result = pairingManager.pair(m_Computer->appVersion, m_Pin, m_Computer->serverCert);
            if (m_Cancel->load()) {
                emit pairingCompleted(m_Computer, tr("Pairing cancelled."));
@@ -631,6 +630,8 @@ private:
             emit pairingCompleted(m_Computer, tr("GeForce Experience returned error: %1").arg(e.toQString()));
         } catch (const QtNetworkReplyException& e) {
             emit pairingCompleted(m_Computer, m_Cancel->load() ? tr("Pairing cancelled.") : e.toQString());
+        } catch (const std::exception&) {
+            emit pairingCompleted(m_Computer, tr("Could not complete the pairing security checks."));
         }
     }
 

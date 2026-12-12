@@ -28,12 +28,17 @@ NvPairingManager::NvPairingManager(NvComputer* computer, OmnuvPairingCancellatio
 
     QByteArray pk = IdentityManager::get()->getPrivateKey();
     bio = BIO_new_mem_buf(pk.data(), -1);
-    THROW_BAD_ALLOC_IF_NULL(bio);
+    if (!bio) {
+        X509_free(m_Cert);
+        throw std::bad_alloc();
+    }
 
     m_PrivateKey = PEM_read_bio_PrivateKey(bio, nullptr, nullptr, nullptr);
     BIO_free_all(bio);
-    if (m_PrivateKey == nullptr)
+    if (!m_PrivateKey || X509_check_private_key(m_Cert, m_PrivateKey) != 1)
     {
+        X509_free(m_Cert);
+        EVP_PKEY_free(m_PrivateKey);
         throw std::runtime_error("Unable to load private key");
     }
 }
@@ -47,62 +52,62 @@ NvPairingManager::~NvPairingManager()
 QByteArray
 NvPairingManager::generateRandomBytes(int length)
 {
-    char* data = static_cast<char*>(alloca(length));
-    RAND_bytes(reinterpret_cast<unsigned char*>(data), length);
-    return QByteArray(data, length);
+    QByteArray data(length, 0);
+    if (RAND_bytes(reinterpret_cast<unsigned char*>(data.data()), length) != 1) {
+        throw std::runtime_error("Unable to generate pairing randomness");
+    }
+    return data;
 }
 
 QByteArray
 NvPairingManager::encrypt(const QByteArray& plaintext, const QByteArray& key)
 {
-    if (plaintext.isEmpty()) {
-        return QByteArray();
+    if (plaintext.isEmpty() || plaintext.size() % 16 != 0 || key.size() != 16) {
+        throw std::runtime_error("Invalid pairing cipher input");
     }
 
+    QByteArray ciphertext(plaintext.size(), 0);
     EVP_CIPHER_CTX* cipher = EVP_CIPHER_CTX_new();
     THROW_BAD_ALLOC_IF_NULL(cipher);
-
-    EVP_EncryptInit(cipher, EVP_aes_128_ecb(), reinterpret_cast<const unsigned char*>(key.data()), NULL);
-    EVP_CIPHER_CTX_set_padding(cipher, 0);
-
-    QByteArray ciphertext(plaintext.size(), 0);
-    int ciphertextLen;
-    EVP_EncryptUpdate(cipher,
-                      reinterpret_cast<unsigned char*>(ciphertext.data()),
-                      &ciphertextLen,
-                      reinterpret_cast<const unsigned char*>(plaintext.data()),
-                      plaintext.length());
-    Q_ASSERT(ciphertextLen == ciphertext.length());
-
+    int length = 0, tail = 0;
+    unsigned char finalBlock[EVP_MAX_BLOCK_LENGTH];
+    const bool ok =
+        EVP_EncryptInit(cipher, EVP_aes_128_ecb(), reinterpret_cast<const unsigned char*>(key.data()), NULL) == 1 &&
+        EVP_CIPHER_CTX_set_padding(cipher, 0) == 1 &&
+        EVP_EncryptUpdate(cipher, reinterpret_cast<unsigned char*>(ciphertext.data()), &length,
+                          reinterpret_cast<const unsigned char*>(plaintext.data()), plaintext.length()) == 1 &&
+        length == plaintext.size() &&
+        EVP_EncryptFinal_ex(cipher, finalBlock, &tail) == 1 && tail == 0;
     EVP_CIPHER_CTX_free(cipher);
-
+    if (!ok) {
+        throw std::runtime_error("Pairing cipher failed");
+    }
     return ciphertext;
 }
 
 QByteArray
 NvPairingManager::decrypt(const QByteArray& ciphertext, const QByteArray& key)
 {
-    if (ciphertext.isEmpty() || ciphertext.size() % 16 != 0) {
-        return QByteArray();
+    if (ciphertext.isEmpty() || ciphertext.size() % 16 != 0 || key.size() != 16) {
+        throw std::runtime_error("Invalid pairing cipher input");
     }
 
+    QByteArray plaintext(ciphertext.size(), 0);
     EVP_CIPHER_CTX* cipher = EVP_CIPHER_CTX_new();
     THROW_BAD_ALLOC_IF_NULL(cipher);
-
-    EVP_DecryptInit(cipher, EVP_aes_128_ecb(), reinterpret_cast<const unsigned char*>(key.data()), NULL);
-    EVP_CIPHER_CTX_set_padding(cipher, 0);
-
-    QByteArray plaintext(ciphertext.size(), 0);
-    int plaintextLen;
-    EVP_DecryptUpdate(cipher,
-                      reinterpret_cast<unsigned char*>(plaintext.data()),
-                      &plaintextLen,
-                      reinterpret_cast<const unsigned char*>(ciphertext.data()),
-                      ciphertext.length());
-    Q_ASSERT(plaintextLen == plaintext.length());
-
+    int length = 0, tail = 0;
+    unsigned char finalBlock[EVP_MAX_BLOCK_LENGTH];
+    const bool ok =
+        EVP_DecryptInit(cipher, EVP_aes_128_ecb(), reinterpret_cast<const unsigned char*>(key.data()), NULL) == 1 &&
+        EVP_CIPHER_CTX_set_padding(cipher, 0) == 1 &&
+        EVP_DecryptUpdate(cipher, reinterpret_cast<unsigned char*>(plaintext.data()), &length,
+                          reinterpret_cast<const unsigned char*>(ciphertext.data()), ciphertext.length()) == 1 &&
+        length == ciphertext.size() &&
+        EVP_DecryptFinal_ex(cipher, finalBlock, &tail) == 1 && tail == 0;
     EVP_CIPHER_CTX_free(cipher);
-
+    if (!ok) {
+        throw std::runtime_error("Pairing cipher failed");
+    }
     return plaintext;
 }
 
@@ -142,6 +147,9 @@ NvPairingManager::getSignatureFromPemCert(const QByteArray& certificate)
     X509* cert = PEM_read_bio_X509(bio, nullptr, nullptr, nullptr);
     BIO_free_all(bio);
 
+    if (!cert) {
+        throw std::runtime_error("Invalid pairing certificate");
+    }
     QByteArray signature = getSignatureFromCert(cert);
     X509_free(cert);
 
@@ -161,21 +169,20 @@ NvPairingManager::verifySignature(const QByteArray& data, const QByteArray& sign
     X509* cert = PEM_read_bio_X509(bio, nullptr, nullptr, nullptr);
     BIO_free_all(bio);
 
+    if (!cert) return false;
     EVP_PKEY* pubKey = X509_get_pubkey(cert);
-    THROW_BAD_ALLOC_IF_NULL(pubKey);
+    X509_free(cert);
+    if (!pubKey) return false;
 
     EVP_MD_CTX* mdctx = EVP_MD_CTX_create();
-    THROW_BAD_ALLOC_IF_NULL(mdctx);
-
-    EVP_DigestVerifyInit(mdctx, nullptr, EVP_sha256(), nullptr, pubKey);
-    EVP_DigestVerifyUpdate(mdctx, data.data(), data.length());
-    int result = EVP_DigestVerifyFinal(mdctx, reinterpret_cast<unsigned char*>(const_cast<char*>(signature.data())), signature.length());
-
+    const bool valid = mdctx &&
+        EVP_DigestVerifyInit(mdctx, nullptr, EVP_sha256(), nullptr, pubKey) == 1 &&
+        EVP_DigestVerifyUpdate(mdctx, data.data(), data.length()) == 1 &&
+        EVP_DigestVerifyFinal(mdctx, reinterpret_cast<unsigned char*>(const_cast<char*>(signature.data())),
+                              signature.length()) == 1;
+    if (mdctx) EVP_MD_CTX_destroy(mdctx);
     EVP_PKEY_free(pubKey);
-    EVP_MD_CTX_destroy(mdctx);
-    X509_free(cert);
-
-    return result > 0;
+    return valid;
 }
 
 QByteArray
@@ -184,17 +191,21 @@ NvPairingManager::signMessage(const QByteArray& message)
     EVP_MD_CTX *ctx = EVP_MD_CTX_create();
     THROW_BAD_ALLOC_IF_NULL(ctx);
 
-    EVP_DigestSignInit(ctx, NULL, EVP_sha256(), NULL, m_PrivateKey);
-    EVP_DigestSignUpdate(ctx, reinterpret_cast<unsigned char*>(const_cast<char*>(message.data())), message.length());
-
     size_t signatureLength = 0;
-    EVP_DigestSignFinal(ctx, NULL, &signatureLength);
+    if (EVP_DigestSignInit(ctx, NULL, EVP_sha256(), NULL, m_PrivateKey) != 1 ||
+        EVP_DigestSignUpdate(ctx, message.constData(), message.size()) != 1 ||
+        EVP_DigestSignFinal(ctx, NULL, &signatureLength) != 1 || signatureLength == 0) {
+        EVP_MD_CTX_destroy(ctx);
+        throw std::runtime_error("Unable to prepare pairing signature");
+    }
 
     QByteArray signature((int)signatureLength, 0);
-    EVP_DigestSignFinal(ctx, reinterpret_cast<unsigned char*>(signature.data()), &signatureLength);
-
+    const int result = EVP_DigestSignFinal(ctx, reinterpret_cast<unsigned char*>(signature.data()), &signatureLength);
     EVP_MD_CTX_destroy(ctx);
-
+    if (result != 1 || signatureLength == 0) {
+        throw std::runtime_error("Unable to sign pairing message");
+    }
+    signature.truncate((int)signatureLength);
     return signature;
 }
 
@@ -252,8 +263,6 @@ NvPairingManager::pair(QString appVersion, QString pin, QSslCertificate& serverC
 
     QSslCertificate unverifiedServerCert = QSslCertificate(serverCertStr);
     if (unverifiedServerCert.isNull()) {
-        Q_ASSERT(!unverifiedServerCert.isNull());
-
         qCritical() << "Failed to parse plaincert";
         m_Http.openConnectionToString(m_Http.m_BaseUrlHttp, "unpair", nullptr, REQUEST_TIMEOUT_MS);
         return PairState::FAILED;
@@ -278,13 +287,14 @@ NvPairingManager::pair(QString appVersion, QString pin, QSslCertificate& serverC
         return PairState::FAILED;
     }
 
-    QByteArray challengeResponseData = decrypt(m_Http.getXmlStringFromHex(challengeXml, "challengeresponse"), aesKey);
-    if (challengeResponseData.size() < hashLength + 16) {
+    const QByteArray encryptedResponse = m_Http.getXmlStringFromHex(challengeXml, "challengeresponse");
+    if (encryptedResponse.size() < hashLength + 16 || encryptedResponse.size() % 16 != 0) {
         qCritical() << "Invalid challengeresponse at stage #2";
         m_Http.openConnectionToString(m_Http.m_BaseUrlHttp, "unpair", nullptr, REQUEST_TIMEOUT_MS);
         return PairState::FAILED;
     }
 
+    const QByteArray challengeResponseData = decrypt(encryptedResponse, aesKey);
     QByteArray clientSecretData = generateRandomBytes(16);
     QByteArray challengeResponse;
     QByteArray serverResponse(challengeResponseData.data(), hashLength);

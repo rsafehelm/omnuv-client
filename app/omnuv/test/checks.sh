@@ -258,6 +258,8 @@ EDITED="$EDITED|^app/path\.cpp$"
 
 # GameStream request queries include pairing secrets and stream keys.
 EDITED="$EDITED|^app/backend/nvhttp\.cpp$"
+# Stop before using failed ID generation, key encoding or certificate signing.
+EDITED="$EDITED|^app/backend/identitymanager\.cpp$"
 
 # Audit reports have no upstream source counterpart. Allow only the report
 # filename under a timestamped fix run, so the rest of the budget still holds.
