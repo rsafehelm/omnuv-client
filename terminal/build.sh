@@ -10,7 +10,7 @@
 #
 # **macOS is not built anywhere yet, and this script does not pretend
 # otherwise.** `tunnel/` reaches all three targets because Go cross-compiles
-# with two environment variables. This crate pulls `ring` through rustls, which
+# with two environment variables. This crate pulls AWS-LC through rustls, which
 # wants a C toolchain per target: mingw covers Windows from Linux, and Apple's
 # does not leave the platform.
 #
@@ -55,7 +55,7 @@ fi
 # the installer needs no translation. arm64-pc-windows-gnu has no stable Rust
 # std, so x64 is what there is; an arm64 Windows machine runs it emulated.
 if [ "$targets" = all ] || [ "$targets" = windows ]; then
-    run 'apt-get -qq update && apt-get -qq install -y mingw-w64 >/dev/null &&
+    run 'apt-get -qq update && apt-get -qq install -y mingw-w64 cmake nasm >/dev/null &&
          rustup target add x86_64-pc-windows-gnu &&
          cargo build --release --target x86_64-pc-windows-gnu &&
          mkdir -p dist/x64 &&

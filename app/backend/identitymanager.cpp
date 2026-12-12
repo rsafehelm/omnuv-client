@@ -38,12 +38,13 @@ void IdentityManager::createCredentials(QSettings& settings)
     EVP_PKEY_CTX* ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, NULL);
     THROW_BAD_ALLOC_IF_NULL(ctx);
 
-    EVP_PKEY_keygen_init(ctx);
-    EVP_PKEY_CTX_set_rsa_keygen_bits(ctx, 2048);
-
     // pk must be initialized on input
     EVP_PKEY* pk = NULL;
-    EVP_PKEY_keygen(ctx, &pk);
+    if (EVP_PKEY_keygen_init(ctx) <= 0 ||
+        EVP_PKEY_CTX_set_rsa_keygen_bits(ctx, 2048) <= 0 ||
+        EVP_PKEY_keygen(ctx, &pk) <= 0) {
+        qFatal("Unable to generate a GameStream key");
+    }
 
     EVP_PKEY_CTX_free(ctx);
     THROW_BAD_ALLOC_IF_NULL(pk);
@@ -59,7 +60,9 @@ void IdentityManager::createCredentials(QSettings& settings)
     X509_gmtime_adj(X509_getm_notAfter(cert), 60 * 60 * 24 * 365 * 20); // 20 yrs
 #endif
 
-    X509_set_pubkey(cert, pk);
+    if (X509_set_pubkey(cert, pk) != 1) {
+        qFatal("Unable to set the GameStream certificate key");
+    }
 
     X509_NAME* name = X509_NAME_new();
     THROW_BAD_ALLOC_IF_NULL(name);
@@ -70,15 +73,21 @@ void IdentityManager::createCredentials(QSettings& settings)
     X509_set_issuer_name(cert, name);
     X509_NAME_free(name);
 
-    X509_sign(cert, pk, EVP_sha256());
+    if (X509_sign(cert, pk, EVP_sha256()) <= 0) {
+        qFatal("Unable to sign the GameStream certificate");
+    }
 
     BIO* biokey = BIO_new(BIO_s_mem());
     THROW_BAD_ALLOC_IF_NULL(biokey);
-    PEM_write_bio_PrivateKey(biokey, pk, NULL, NULL, 0, NULL, NULL);
+    if (PEM_write_bio_PrivateKey(biokey, pk, NULL, NULL, 0, NULL, NULL) != 1) {
+        qFatal("Unable to encode the GameStream key");
+    }
 
     BIO* biocert = BIO_new(BIO_s_mem());
     THROW_BAD_ALLOC_IF_NULL(biocert);
-    PEM_write_bio_X509(biocert, cert);
+    if (PEM_write_bio_X509(biocert, cert) != 1) {
+        qFatal("Unable to encode the GameStream certificate");
+    }
 
     BUF_MEM* mem;
     BIO_get_mem_ptr(biokey, &mem);
@@ -93,6 +102,8 @@ void IdentityManager::createCredentials(QSettings& settings)
     BIO_free(biocert);
 
     // Check that the new keypair is valid before persisting it
+    m_CachedSslCert = QSslCertificate();
+    m_CachedSslKey = QSslKey();
     if (getSslCertificate().isNull()) {
         qFatal("Newly generated certificate is unreadable");
     }
@@ -142,7 +153,9 @@ IdentityManager::IdentityManager()
     else {
         // Generate a new unique ID in base 16
         uint64_t uid;
-        RAND_bytes(reinterpret_cast<unsigned char*>(&uid), sizeof(uid));
+        if (RAND_bytes(reinterpret_cast<unsigned char*>(&uid), sizeof(uid)) != 1) {
+            qFatal("Unable to generate a GameStream client ID");
+        }
         m_CachedUniqueId = QString::number(uid, 16);
 
         qInfo() << "Generated new unique ID:" << m_CachedUniqueId;
@@ -172,6 +185,7 @@ IdentityManager::getSslKey()
 
         EVP_PKEY* pk = PEM_read_bio_PrivateKey(bio, nullptr, nullptr, nullptr);
         BIO_free(bio);
+        if (!pk) return QSslKey();
 
         bio = BIO_new(BIO_s_mem());
         THROW_BAD_ALLOC_IF_NULL(bio);
@@ -179,10 +193,15 @@ IdentityManager::getSslKey()
         // We must write out our PEM in the old PKCS1 format for SecureTransport
         // on macOS/iOS to be able to read it.
 #ifdef Q_OS_DARWIN
-        PEM_write_bio_PrivateKey_traditional(bio, pk, nullptr, nullptr, 0, nullptr, 0);
+        const int written = PEM_write_bio_PrivateKey_traditional(bio, pk, nullptr, nullptr, 0, nullptr, 0);
 #else
-        PEM_write_bio_PrivateKey(bio, pk, nullptr, nullptr, 0, nullptr, 0);
+        const int written = PEM_write_bio_PrivateKey(bio, pk, nullptr, nullptr, 0, nullptr, 0);
 #endif
+        if (written != 1) {
+            BIO_free(bio);
+            EVP_PKEY_free(pk);
+            return QSslKey();
+        }
 
         BUF_MEM* mem;
         BIO_get_mem_ptr(bio, &mem);

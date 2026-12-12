@@ -129,14 +129,17 @@ function Confirm-LinkEnrol {
 # each stop here, before the key reaches the client. Could not ask is not a yes.
 function Confirm-KeyDestination($Key) {
     if (-not $CoreUrl -or $CoreUrl -match '^@.*@$') { Die 'no Omnuv address was built into this package; pass -CoreUrl' }
-    $origin = try { [Uri]$CoreUrl } catch { $null }
-    if (-not $origin -or -not ($origin.Scheme -eq 'https' -or ($origin.Scheme -eq 'http' -and $origin.IsLoopback))) {
-        Die "$CoreUrl is not an https:// address, and a key is never sent over plain http"
+    $origin = $null
+    if ($CoreUrl -notmatch '\Ahttps?://([a-z0-9._-]+|\[[0-9a-f:.]+\])(:[0-9]+)?/?\z' -or
+        -not [Uri]::TryCreate($CoreUrl, [UriKind]::Absolute, [ref]$origin) -or $origin.Port -eq 0 -or
+        ($origin.Scheme -eq 'http' -and (-not $origin.IsLoopback -or $origin.HostNameType -notin 'IPv4','IPv6'))) {
+        Die 'a key needs an https:// Core origin or a loopback address'
     }
+    $script:CoreUrl = $origin.GetLeftPart([UriPartial]::Authority)
     $body = @{ key = $Key } | ConvertTo-Json -Compress
     $status = 0; $answer = $null
     try {
-        $r = Invoke-WebRequest -UseBasicParsing -Method Post -Uri ($CoreUrl.TrimEnd('/') + '/v1/devices/key-info') `
+        $r = Invoke-WebRequest -MaximumRedirection 0 -UseBasicParsing -Method Post -Uri ($CoreUrl.TrimEnd('/') + '/v1/devices/key-info') `
             -ContentType 'application/json' -Body $body
         $status = [int]$r.StatusCode
         $answer = $r.Content | ConvertFrom-Json
@@ -255,7 +258,7 @@ switch ($Command.ToLower()) {
         # exits non-zero if the device did not end up on the network; both are
         # passed straight through rather than summarised, because its sentence
         # names the obstacle and a summary of ours would not.
-        $Key | & (Client-Path) enrol --key-stdin --management-url $ManagementUrl
+        $Key | & (Client-Path) enrol --key-stdin --management-url $ManagementUrl --core-url $CoreUrl
         if ($LASTEXITCODE -ne 0) { Die 'the device did not join. Check the key has not already been used.' }
         Say ''
         Say 'Connected. Your machines are reachable by name, for example:'

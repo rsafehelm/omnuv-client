@@ -22,6 +22,26 @@ say()  { printf '%s\n' "$*"; }
 die()  { printf 'omnuv-connect: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# Keep the Core offer in sync with app/omnuv/coretls.h. Select options by
+# backend before sending a request. A TLS failure never triggers a retry
+# with a weaker offer. Ignore .curlrc even on older systems.
+core_curl() {
+    if curl -q --version | head -n 1 | grep -Eq ' OpenSSL/(3\.([5-9]|[1-9][0-9]+)|[4-9]\.[0-9]+)\.'; then
+        options=$(curl -q --help all)
+        case "$options" in
+            *--curves*--tls13-ciphers*)
+                set -- --curves '*MLKEM1024:*MLKEM768:X25519:P-256:P-384:P-521:X448:ffdhe2048:ffdhe3072:ffdhe4096:ffdhe6144:ffdhe8192' \
+                    --tls13-ciphers 'TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256' \
+                    --ciphers 'ECDHE+AESGCM:ECDHE+CHACHA20:DHE+AESGCM:DHE+CHACHA20:!AES128:!DSS' "$@"
+                # Earlier curl versions use OpenSSL 3.5's ML-DSA-first default.
+                case "$options" in
+                    *--sigalgs*) set -- --sigalgs 'mldsa65:mldsa87:mldsa44:ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:ed25519:ed448:rsa_pss_pss_sha256:rsa_pss_pss_sha384:rsa_pss_pss_sha512:rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha256:rsa_pkcs1_sha384:rsa_pkcs1_sha512' "$@" ;;
+                esac ;;
+        esac
+    fi
+    curl -q --globoff --connect-timeout 10 --max-time 30 "$@"
+}
+
 # sudo only where it is actually needed, and never silently.
 as_root() {
     if [ "$(id -u)" = 0 ]; then "$@"; else
@@ -255,15 +275,13 @@ key_leads_where() {
     # built address with itself and refused every enrolment that did not pass
     # the address again by hand (found on the Linux rig, 24 September 2026).
     case "$CORE_URL" in ''|@*@) die "no Omnuv address was built into this package; pass --core-url" ;; esac
-    case "$(origin_of "$CORE_URL")" in
-        https://*|http://127.*|'http://[::1]'*) ;;
-        *) die "$CORE_URL is not an https:// address, and a key is never sent over plain http" ;;
-    esac
+    CORE_URL=$(origin_of "$CORE_URL")
+    [ -n "$CORE_URL" ] || die "a key needs an https:// Core origin or a loopback address"
     # A key is letters, digits and dashes; anything else is not one, and
     # would not survive being written into JSON by printf.
     case "$1" in *[!A-Za-z0-9-]*) die "that does not look like a key from the Omnuv console" ;; esac
     have curl || die "curl is required"
-    reply=$(printf '{"key":"%s"}' "$1" | curl -sS -w '\n%{http_code}' -H 'content-type: application/json' \
+    reply=$(printf '{"key":"%s"}' "$1" | core_curl -sS -w '\n%{http_code}' -H 'content-type: application/json' \
         --data-binary @- "${CORE_URL%/}/v1/devices/key-info" 2>/dev/null) || reply="
 000"
     status=$(printf '%s' "$reply" | tail -n 1)
@@ -329,7 +347,7 @@ enrol() {
     # **Forwarded, not reimplemented**, as omnuv-connect.ps1 does: the
     # client asks the tunnel service, which holds the network. The key goes
     # on its standard input, never its command line.
-    printf '%s\n' "$key" | "$BUNDLED" enrol --key-stdin --management-url "$MANAGEMENT_URL" \
+    printf '%s\n' "$key" | "$BUNDLED" enrol --key-stdin --management-url "$MANAGEMENT_URL" --core-url "$CORE_URL" \
         || die "the device did not join. Check the key has not already been used."
     say ""
     say "Connected. Your machines are reachable by name, for example:"
@@ -347,15 +365,31 @@ enrol() {
 # person downloaded.
 # The Core a token is kept for, spelled as the app spells it
 # (OmnuvCredentials::origin): scheme and host lower-cased, no user info, path,
-# query or fragment, and no default port. Empty for anything not http(s).
+# query or fragment, and no default port. Reject extra URL components before
+# either curl or the bundled client can interpret the input differently.
 origin_of() {
-    scheme=$(printf '%s' "$1" | sed -n 's#^\([A-Za-z][A-Za-z0-9+.-]*\)://.*#\1#p' | tr 'A-Z' 'a-z')
-    case "$scheme" in http|https) ;; *) return 0 ;; esac
-    hostport="${1#*://}"; hostport="${hostport%%/*}"; hostport="${hostport%%\?*}"; hostport="${hostport%%#*}"
-    hostport="${hostport##*@}"; hostport=$(printf '%s' "$hostport" | tr 'A-Z' 'a-z')
-    case "$scheme:$hostport" in https:*:443) hostport="${hostport%:443}" ;; http:*:80) hostport="${hostport%:80}" ;; esac
-    [ -n "${hostport%%:*}" ] || return 0
-    printf '%s://%s' "$scheme" "$hostport"
+    printf '%s\n' "$1" | LC_ALL=C awk '
+        NR == 1 {
+            url = tolower($0)
+            sub(/\/$/, "", url)
+            if (url !~ /^https?:\/\/([a-z0-9._-]+|\[[0-9a-f:.]+\])(:[0-9]+)?$/) exit
+            scheme = url ~ /^https:/ ? "https" : "http"
+            host = substr(url, length(scheme) + 4)
+            port = ""
+            if (match(host, /:[0-9]+$/)) {
+                number = substr(host, RSTART + 1) + 0
+                if (number < 1 || number > 65535) exit
+                host = substr(host, 1, RSTART - 1)
+                if (number != (scheme == "https" ? 443 : 80)) port = ":" number
+            }
+            if (scheme == "http" && host != "[::1]") {
+                if (split(host, octet, "[.]") != 4 || octet[1] !~ /^127$/) exit
+                for (i = 2; i <= 4; i++)
+                    if (octet[i] !~ /^(0|[1-9][0-9]?[0-9]?)$/ || octet[i] > 255) exit
+            }
+            origin = scheme "://" host port
+        }
+        END { if (NR == 1) printf "%s", origin }'
 }
 
 # Where the app reads that Core's token (credentials.cpp, filePath): the first
@@ -370,15 +404,11 @@ sign_in() {
     core="${1:-$CORE_URL}"
     [ -n "$core" ] || die "usage: omnuv-connect sign-in <https://core-address>"
     origin=$(origin_of "$core")
-    [ -n "$origin" ] || die "$core is not an http(s) address"
-    # A token that never expires is not sent in the clear, except to this
-    # machine (H2; the app's OmnuvCredentials::secureCore).
-    case "$origin" in
-        https://*|http://127.*|'http://[::1]'*) ;;
-        *) die "$core is not an https:// address, and a sign-in is never sent over plain http" ;;
-    esac
+    [ -n "$origin" ] || die "sign-in needs an https:// Core origin or a loopback address"
+    case "${HOME:-}" in /*) ;; *) die "sign-in needs an absolute home directory" ;; esac
+    core=$origin
     have curl || die "curl is required"
-    start=$(curl -fsS -H 'content-type: application/json' \
+    start=$(core_curl -fsS -H 'content-type: application/json' \
         -d "{\"client\":\"Omnuv Connect $VERSION on $(uname -s)\"}" \
         "$core/v1/auth/device") || die "could not reach $core"
     # Optional spaces around the colon: Core sends compact JSON, but a proxy or
@@ -388,8 +418,12 @@ sign_in() {
     uri=$(printf '%s' "$start" | sed -n 's/.*"verification_uri" *: *"\([^"]*\)".*/\1/p')
     interval=$(printf '%s' "$start" | sed -n 's/.*"interval" *: *\([0-9][0-9]*\).*/\1/p')
     expires=$(printf '%s' "$start" | sed -n 's/.*"expires_in" *: *\([0-9][0-9]*\).*/\1/p')
-    deadline=$(( $(date +%s) + ${expires:-600} ))
-    [ -n "$device" ] || die "$core did not start a sign-in: $start"
+    expires=${expires:-600}
+    interval=${interval:-5}
+    [ "$expires" -gt 0 ] && [ "$expires" -le 2147483647 ] || die "the code expired; start again"
+    [ "$interval" -gt 0 ] || interval=1
+    deadline=$(( $(date +%s) + expires ))
+    [ -n "$device" ] || die "$core did not start a sign-in"
     say ""
     say "  Open $uri and enter this code:"
     say ""
@@ -404,13 +438,20 @@ sign_in() {
     # was the token, and it was thrown away, so the second collect was refused
     # and every sign-in failed while leaving a live token nobody held.
     while :; do
-        sleep "${interval:-5}"
+        remaining=$(( deadline - $(date +%s) ))
+        [ "$remaining" -gt 0 ] || die "the code expired; start again"
+        [ "$interval" -lt "$remaining" ] || interval=$remaining
+        sleep "$interval"
+        remaining=$(( deadline - $(date +%s) ))
+        [ "$remaining" -gt 0 ] || die "the code expired; start again"
+        [ "$remaining" -lt 30 ] || remaining=30
         # **A failure in passing is not an answer (H20).** No answer, or a
         # 5xx, ended the sign-in — perhaps after it had been approved. It is
         # asked again until the code expires; only Core saying no ends it, in
         # Core's own words (H23).
-        reply=$(curl -sS -w '\n%{http_code}' -H 'content-type: application/json' \
-            -d "{\"device_code\":\"$device\"}" "$core/v1/auth/device/token" 2>/dev/null) \
+        reply=$(printf '{"device_code":"%s"}' "$device" | core_curl -sS --max-time "$remaining" \
+            -w '\n%{http_code}' -H 'content-type: application/json' --data-binary @- \
+            "$core/v1/auth/device/token" 2>/dev/null) \
             || reply="
 000"
         status=$(printf '%s' "$reply" | tail -n 1)
@@ -434,7 +475,15 @@ sign_in() {
     umask 077
     slot=$(token_slot "$origin")
     mkdir -p "${slot%/*}"
-    printf '%s\n' "$token" > "$slot"
+    tmp=$(mktemp "$slot.XXXXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    printf '%s\n' "$token" > "$tmp"
+    # Replace even a symlink to a directory, without entering its target.
+    case "$(uname -s)" in
+        Darwin) mv -fh "$tmp" "$slot" ;;
+        *) mv -fT "$tmp" "$slot" ;;
+    esac
+    trap - EXIT
     say "Signed in. Take this access back any time in the console, under Network."
 }
 

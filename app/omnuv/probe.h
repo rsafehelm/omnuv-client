@@ -73,6 +73,7 @@ private:
     QNetworkAccessManager m_net;
 
     QString m_coreUrl;
+    quint64 m_sequence = 0;
     omnuv::Reading m_core = omnuv::Reading::Unknown;
     QDateTime m_takenAt;
 

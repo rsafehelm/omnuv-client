@@ -498,9 +498,23 @@ NvHTTP::openConnection(QUrl baseUrl,
                  ((arguments != nullptr) ? ("&" + arguments) : ""));
 
     QNetworkRequest request(url);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
 
-    // Add our client certificate
-    request.setSslConfiguration(IdentityManager::get()->getSslConfig());
+    auto tls = IdentityManager::get()->getSslConfig();
+    const bool https = url.scheme() == QStringLiteral("https");
+    const auto pin = m_ServerCert;
+    if (https) {
+        if (pin.isNull()) {
+            throw GfeHttpResponseException(401, "Missing server certificate");
+        }
+        // A pooled connection does not emit encrypted() for each request.
+        // The polling thread shares its manager across successive hosts.
+        m_Nam->clearConnectionCache();
+        tls.setCaCertificates({pin});
+        tls.setSslOption(QSsl::SslOptionDisableSessionSharing, true);
+        tls.setSslOption(QSsl::SslOptionDisableSessionPersistence, true);
+    }
+    request.setSslConfiguration(tls);
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     // Disable HTTP/2 (GFE 3.22 doesn't like it) and Qt 6 enables it by default
@@ -517,15 +531,25 @@ NvHTTP::openConnection(QUrl baseUrl,
     auto sslErrorsConnection = connect(m_Nam, &QNetworkAccessManager::sslErrors, this, &NvHTTP::handleSslErrors);
     QNetworkReply* reply = m_Nam->get(request);
 
-    // Run the request with a timeout if requested
+    // Even a CA-valid certificate must match the paired leaf. Abort at the
+    // handshake, before Qt sends the query containing pairing or stream keys.
+    bool pinMismatch = false;
     QEventLoop loop;
+    if (https) {
+        connect(reply, &QNetworkReply::encrypted, &loop, [reply, pin, &pinMismatch]() {
+            if (reply->sslConfiguration().peerCertificate() != pin) {
+                pinMismatch = true;
+                reply->abort();
+            }
+        });
+    }
     connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
     connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, &loop, &QEventLoop::quit);
     if (timeoutMs) {
         QTimer::singleShot(timeoutMs, &loop, &QEventLoop::quit);
     }
     if (logLevel >= NvLogLevel::NVLL_VERBOSE) {
-        qInfo() << "Executing request:" << url.toString();
+        qInfo() << "Executing request:" << url.toString(QUrl::RemoveQuery);
     }
     loop.exec(QEventLoop::ExcludeUserInputEvents);
 
@@ -533,7 +557,7 @@ NvHTTP::openConnection(QUrl baseUrl,
     if (!reply->isFinished())
     {
         if (logLevel >= NvLogLevel::NVLL_ERROR) {
-            qWarning() << "Aborting timed out request for" << url.toString();
+            qWarning() << "Aborting timed out request for" << url.toString(QUrl::RemoveQuery);
         }
         reply->abort();
     }
@@ -543,6 +567,12 @@ NvHTTP::openConnection(QUrl baseUrl,
     m_Nam->clearAccessCache();
 #endif
     disconnect(sslErrorsConnection);
+
+    if (pinMismatch || (https && reply->error() == QNetworkReply::NoError &&
+                        reply->sslConfiguration().peerCertificate() != pin)) {
+        delete reply;
+        throw GfeHttpResponseException(401, "Server certificate mismatch");
+    }
 
     // Handle error
     if (reply->error() != QNetworkReply::NoError)
@@ -564,7 +594,8 @@ NvHTTP::openConnection(QUrl baseUrl,
             throw exception;
         }
         else {
-            QtNetworkReplyException exception(reply->error(), reply->errorString());
+            // Qt can embed the entire URL in a transport error.
+            QtNetworkReplyException exception(reply->error(), reply->errorString().section('?', 0, 0));
             delete reply;
             throw exception;
         }

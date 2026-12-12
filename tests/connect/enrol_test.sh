@@ -61,6 +61,17 @@ PY
 stop() { kill "$(cat "$work/pid")" 2>/dev/null; rm -f "$work/port"; }
 bin="$work/bin"
 host="$PATH"
+printf '#!/bin/sh\ntouch "%s/contacted"\nexit 1\n' "$work" > "$bin/curl"
+chmod +x "$bin/curl"
+for origin in http://127.example.invalid http://127.0.0.999 'http://[::1]@example.invalid' https://user@core.invalid https://core.invalid/path; do
+    PATH="$bin:$host" sh "$script" enrol k-1234 --yes --management-url https://nb.example \
+        --core-url "$origin" >/dev/null 2>&1
+    if [ $? -eq 0 ] || [ -f "$work/contacted" ]; then
+        echo "FAIL  contacted an invalid Core"; fails=$((fails+1))
+    fi
+    rm -f "$work/contacted"
+done
+rm "$bin/curl"
 run() { # key, extra args… ; stdin is /dev/null, so there is no terminal
     key=$1; shift
     PATH="$bin:$host" timeout 120 sh "$script" enrol "$key" --management-url https://nb.example \
@@ -128,7 +139,7 @@ stop
 serve usable
 rm -f "$work/netbird.log" "$work/client.args" "$work/client.stdin"
 OMNUV_CONNECT_CLIENT="$work/client" run k-1234 --yes; st=$?
-if [ $st -eq 0 ] && grep -qx "enrol --key-stdin --management-url https://nb.example" "$work/client.args" \
+if [ $st -eq 0 ] && grep -Fqx "enrol --key-stdin --management-url https://nb.example --core-url http://127.0.0.1:$(cat "$work/port")" "$work/client.args" \
     && grep -qx "k-1234" "$work/client.stdin" && ! grep -q k-1234 "$work/client.args" && [ ! -s "$work/netbird.log" ]; then
     echo "ok    the bundled client joins, the key on its stdin, netbird untouched"
 else echo "FAIL  the bundled client (exit $st): args=$(cat "$work/client.args" 2>/dev/null) netbird=$(cat "$work/netbird.log" 2>/dev/null) $(tail -2 "$work/out")"; fails=$((fails+1)); fi

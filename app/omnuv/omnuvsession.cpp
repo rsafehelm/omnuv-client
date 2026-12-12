@@ -1,4 +1,5 @@
 #include "omnuvsession.h"
+#include "coretls.h"
 #include "machinemodel.h"
 #include "tray.h"
 #include "appearance.h"
@@ -557,6 +558,7 @@ QNetworkRequest OmnuvSession::request(const QString& path, bool authenticated) c
 QNetworkRequest OmnuvSession::requestAt(const QString& base, const QString& path, bool authenticated) const
 {
     QNetworkRequest req(QUrl(base + path));
+    omnuv::configureCoreTls(req);
     req.setTransferTimeout(15000);
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     // H2b: a redirect is an answer, not an instruction. Qt follows https to
@@ -621,8 +623,14 @@ void OmnuvSession::signIn()
 
         // At the interval the server asked for, not one guessed here, and for
         // as long as the code lives.
-        m_codeDeadline.setRemainingTime(qint64(qMax(1, o[QStringLiteral("expires_in")].toInt(600))) * 1000);
-        m_pollTimer.setInterval(qMax(1, o[QStringLiteral("interval")].toInt(3)) * 1000);
+        const int lifetime = qBound(0, o[QStringLiteral("expires_in")].toInt(600), INT_MAX / 1000);
+        m_codeDeadline.setRemainingTime(qint64(lifetime) * 1000);
+        QTimer::singleShot(lifetime * 1000, Qt::PreciseTimer, this, [this, attempt]() {
+            if (attempt != m_authAttempt || m_deviceCode.isEmpty()) return;
+            clearPending();
+            setStatus(tr("The code expired. Try again."));
+        });
+        m_pollTimer.setInterval(qBound(1, o[QStringLiteral("interval")].toInt(3), INT_MAX / 1000) * 1000);
         m_pollTimer.start();
     });
 }
@@ -655,6 +663,10 @@ void OmnuvSession::poll()
 
         const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (code == 202) {
+            if (m_codeDeadline.hasExpired()) {
+                clearPending();
+                setStatus(tr("The code expired. Try again."));
+            }
             return;
         }
         if (code != 200) {
@@ -1053,20 +1065,31 @@ void OmnuvSession::refresh(bool everything)
 bool OmnuvSession::sshTargetIsSafe(const QString& host, const QString& user)
 {
     static const QRegularExpression label(QStringLiteral(
-        "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"));
-    static const QRegularExpression login(QStringLiteral("^[A-Za-z_][A-Za-z0-9_.-]{0,31}$"));
+        "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\z"));
+    static const QRegularExpression login(QStringLiteral("^[A-Za-z_][A-Za-z0-9_.-]{0,31}\\z"));
     if (host.size() > 253 || !label.match(host).hasMatch()) return false;
     return user.isEmpty() || login.match(user).hasMatch();
 }
 
 QString OmnuvSession::hostKeyAlias(const MachineModel* machines, const QString& host)
 {
+    QString alias;
     for (int row = 0; row < machines->rowCount(); row++) {
-        if (machines->hostAt(row) == host && MachineModel::isInstanceId(machines->idAt(row))) {
-            return QStringLiteral("-oHostKeyAlias=omnuv-%1").arg(machines->idAt(row));
-        }
+        if (machines->hostAt(row).compare(host, Qt::CaseInsensitive) != 0) continue;
+        const auto id = machines->idAt(row);
+        if (!alias.isEmpty() || id != id.trimmed() || !MachineModel::isInstanceId(id)) return {};
+        alias = QStringLiteral("-oHostKeyAlias=omnuv-%1").arg(id);
     }
-    return QString();
+    return alias;
+}
+
+QString OmnuvSession::sshCommand(const QString& host, const QString& user) const
+{
+    if (!sshTargetIsSafe(host, user)) return {};
+    const auto alias = hostKeyAlias(m_machines, host);
+    if (alias.isEmpty()) return {};
+    const auto target = user.isEmpty() ? host : user + QLatin1Char('@') + host;
+    return QStringLiteral("ssh %1 %2").arg(alias, target);
 }
 
 bool OmnuvSession::openTerminal(const QString& host, const QString& user)

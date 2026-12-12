@@ -1,3 +1,4 @@
+#include "../probe.h"
 #include <functional>
 #include "../omnuvsession.h"
 #include "../linkcli.h"
@@ -20,6 +21,11 @@
 #include <QHostAddress>
 #include <cmath>
 #include <QNetworkReply>
+#include <QSslConfiguration>
+#include <QSslSocket>
+#include <QSslServer>
+#include <QProcess>
+#include <QScopeGuard>
 #include <QApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -192,6 +198,23 @@ class OmnuvSessionTest : public QObject {
         *ended=s.coreUrl();
     }
 private slots:
+    void coreTlsOffersOnlyStandaloneKemsBeforeClassicalGroups() {
+        if (QSslSocket::activeBackend() != "openssl" || QSslSocket::sslLibraryVersionNumber() < 0x30500000L)
+            QSKIP("Requires the OpenSSL 3.5 backend");
+        HeldServer server;
+        qputenv("OMNUV_FIXTURE_URL", server.url());
+        OmnuvSession s;
+        const auto request = s.requestAt("https://core.invalid", "/health", false);
+        const auto tls = request.sslConfiguration();
+        const auto options = tls.backendConfiguration();
+        const auto groups = options.value("Groups").toByteArray();
+        QVERIFY(groups.startsWith("*MLKEM1024:*MLKEM768:X25519:"));
+        QCOMPARE(groups.count("MLKEM"), 2);
+        QVERIFY(options.value("SignatureAlgorithms").toByteArray().startsWith("mldsa65:"));
+        QCOMPARE(options.value("Ciphersuites").toByteArray(),
+                 QByteArray("TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256"));
+        QVERIFY(tls.peerVerifyMode() != QSslSocket::VerifyNone);
+    }
     void installedLogsUseTheUserDataDirectory() {
         QTemporaryDir root;
         QVERIFY(root.isValid());
@@ -267,6 +290,162 @@ private slots:
     static QByteArray identity(const QJsonArray& projects = QJsonArray{QJsonObject{{"id","a"},{"name","A"}}}) {
         return QJsonDocument(QJsonObject{{"user_id","account-a"},{"email","buyer@example.test"},{"organization_name","Fixture"},
             {"organization_role","owner"},{"projects",projects}}).toJson();
+    }
+    void gameStreamQueriesStayOutOfLogsAndErrors() {
+        HeldServer server;
+        NvHTTP http(NvAddress("127.0.0.1", server.serverPort()), server.serverPort(), {}, false);
+        QTimer timer;
+        connect(&timer,&QTimer::timeout,&server,[&]() {
+            if (!server.calls.isEmpty()) { timer.stop(); server.answer(0,404,""); }
+        });
+        timer.start(5);
+        static std::atomic_bool leaked;
+        leaked = false;
+        const auto previous = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& text) {
+            if (text.contains("fixture-secret")) leaked = true;
+        });
+        QString error;
+        try {
+            http.openConnectionToString(QUrl(QString::fromUtf8(server.url())), "pair",
+                                        "clientpairingsecret=fixture-secret", 2000);
+        } catch (const QtNetworkReplyException& e) { error = e.toQString(); }
+        qInstallMessageHandler(previous);
+        QVERIFY(!server.calls.isEmpty() && server.calls[0].path.contains("fixture-secret"));
+        QVERIFY(!leaked.load());
+        QVERIFY(!error.isEmpty() && !error.contains("fixture-secret"));
+    }
+    void aPairingHashWithoutTheChallengeCannotAdvance() {
+        HeldServer server;
+        NvComputer computer{};
+        computer.activeAddress=NvAddress("127.0.0.1",server.serverPort());
+        computer.activeHttpsPort=server.serverPort(); computer.isNvidiaServerSoftware=false;
+        NvPairingManager pairing(&computer); QSslCertificate cert;
+        QTimer timer; int answered=0;
+        connect(&timer,&QTimer::timeout,&server,[&]() {
+            if (answered >= server.calls.size()) return;
+            QByteArray xml = "<root status_code=\"200\"><paired>1</paired>";
+            if (answered == 0) xml += "<plaincert>" + IdentityManager::get()->getCertificate().toHex() + "</plaincert>";
+            if (answered == 1) xml += "<challengeresponse>" + QByteArray(64,'0') + "</challengeresponse>";
+            server.answer(answered++,200,xml+"</root>");
+        });
+        timer.start(5);
+        QCOMPARE(pairing.pair("7.0.0.0","1234",cert,2000),NvPairingManager::FAILED);
+        QCOMPARE(server.calls.size(),3);
+        QVERIFY(server.calls.last().path.startsWith("/unpair?"));
+        QVERIFY(cert.isNull());
+    }
+    void automaticPinRequiresCoresMatchingAddress() {
+        ControlledNetwork net; OmnuvPairing pairing(&net);
+        QSignalSpy failed(&pairing,&OmnuvPairing::failed);
+        for (const auto& address : {"", "10.208.0.8"}) {
+            pairing.deliver("10.208.0.9","1234","test","","test","fixture-only",address);
+            QTRY_VERIFY(!failed.isEmpty() || !net.calls.isEmpty());
+            QVERIFY(net.calls.isEmpty()); failed.clear();
+        }
+    }
+    void lateHealthRepliesCannotReplaceTheLatestReading() {
+        HeldServer oldCore, newCore; OmnuvProbe probe;
+        probe.setCoreUrl(QString::fromUtf8(oldCore.url())); probe.check();
+        QTRY_COMPARE(oldCore.count("/health"),1);
+        probe.setCoreUrl(QString::fromUtf8(newCore.url())); probe.check();
+        QTRY_COMPARE(newCore.count("/health"),1);
+        probe.check(); QTRY_COMPARE(newCore.count("/health"),2);
+        newCore.answer(1,200,"{}");
+        QTRY_COMPARE(probe.core(),omnuv::Reading::Pass);
+        const auto at = probe.takenAt();
+        newCore.answer(0,503,"{}"); oldCore.answer(0,503,"{}");
+        QTest::qWait(150);
+        QCOMPARE(probe.core(),omnuv::Reading::Pass);
+        QCOMPARE(probe.takenAt(),at);
+    }
+    void copiedSshCommandUsesTheValidatedInstanceAlias() {
+        HeldServer server; qputenv("OMNUV_FIXTURE_URL",server.url()); OmnuvSession s;
+        const QString host="rig-7a1b2c3d.internal", id="6f1c2d4e-0000-4000-8000-00000000000a";
+        const QString command="ssh -oHostKeyAlias=omnuv-"+id+" ubuntu@"+host;
+        s.machines()->replace({machine(qPrintable(id),qPrintable(host))});
+        QCOMPARE(s.sshCommand(host,"ubuntu"),command);
+        QVERIFY(s.sshCommand(host,"ubuntu\n").isEmpty());
+        QVERIFY(s.sshCommand(host+"\n","ubuntu").isEmpty());
+        QVERIFY(s.sshCommand("unknown.internal","ubuntu").isEmpty());
+
+        QFile file("/src/app/omnuv/MachineCard.qml"); QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto text=QString::fromUtf8(file.readAll());
+        const auto begin=text.indexOf("            RowLayout {",text.indexOf("// ---- A plain machine: the ssh line"));
+        const auto end=text.indexOf("\n            Label {",begin);
+        QVERIFY(begin>=0 && end>begin);
+        auto row=text.mid(begin,end-begin).replace("Omnuv.","sample.");
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::Software); QQuickView view;
+        view.engine()->rootContext()->setContextProperty("sample",&s);
+        QQmlComponent component(view.engine());
+        component.setData((R"(import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+Rectangle {
+    id: card
+    width: 520; height: 66
+    property bool shell: true
+    property bool stopped: false
+    property bool attention: false
+    property var model: ({name:"rig",shortHost:"rig",host:"rig-7a1b2c3d.internal",user:"ubuntu"})
+    property alias shown: sshLine.text
+    QtObject { id: copied; function show() {} }
+    ColumnLayout { anchors.fill: parent; anchors.margins: 12
+)" + row + "\n}\n}").toUtf8(),QUrl("qrc:/omnuv/SshTest.qml"));
+        QTRY_VERIFY_WITH_TIMEOUT(!component.isLoading(),2000);
+        QVERIFY2(component.isReady(),qPrintable(component.errorString()));
+        auto object=component.create(); QVERIFY2(object,qPrintable(component.errorString()));
+        view.setContent(QUrl("qrc:/omnuv/SshTest.qml"),&component,object); view.show();
+        QTRY_COMPARE(object->property("shown").toString(),command);
+        QTest::qWait(150);
+        QVERIFY(view.grabWindow().save(qEnvironmentVariable("OMNUV_TEST_ARTIFACT_DIR",QDir::tempPath())+"/ssh.png"));
+        s.machines()->replace({machine(qPrintable(id),qPrintable(host)),machine("6f1c2d4e-0000-4000-8000-00000000000b",qPrintable(host.toUpper()))});
+        QVERIFY(s.sshCommand(host,"ubuntu").isEmpty());
+        s.machines()->replace({machine(qPrintable(id+" "),qPrintable(host))});
+        QVERIFY(s.sshCommand(host,"ubuntu").isEmpty());
+    }
+    void aTrustedReplacementCannotBypassTheGameStreamPin() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto pem = dir.filePath("server.pem"), key = dir.filePath("fixture.key");
+        QProcess generate;
+        generate.start("openssl",{"req","-newkey","ec","-pkeyopt","ec_paramgen_curve:prime256v1",
+            "-x509","-nodes","-days","1","-subj","/CN=fixture","-addext","subjectAltName=IP:127.0.0.1",
+            "-keyout",key,"-out",pem});
+        QVERIFY(generate.waitForFinished(5000)); QCOMPARE(generate.exitCode(),0);
+        const auto leaf = QSslCertificate::fromPath(pem).value(0);
+        QVERIFY(!leaf.isNull());
+        QFile fixture(key); QVERIFY(fixture.open(QIODevice::ReadOnly));
+        auto tls = QSslConfiguration::defaultConfiguration();
+        tls.setLocalCertificate(leaf); tls.setPrivateKey(QSslKey(&fixture,QSsl::Ec));
+        QSslServer server; server.setSslConfiguration(tls);
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        int requests = 0;
+        connect(&server,&QTcpServer::pendingConnectionAvailable,&server,[&]() {
+            auto* client = server.nextPendingConnection();
+            if (!client) return;
+            auto respond = [&,client]() {
+                if (!client->canReadLine()) return;
+                ++requests; client->readAll();
+                client->write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+            };
+            connect(client,&QTcpSocket::readyRead,client,respond);
+            respond();
+        });
+
+        const auto saved = QSslConfiguration::defaultConfiguration();
+        const auto restore = qScopeGuard([&]() { QSslConfiguration::setDefaultConfiguration(saved); });
+        auto trusted = saved; trusted.addCaCertificate(leaf);
+        QSslConfiguration::setDefaultConfiguration(trusted);
+        const auto port = server.serverPort();
+        const auto url = QUrl(QString("https://127.0.0.1:%1").arg(port));
+        NvHTTP http(NvAddress("127.0.0.1",port),port,leaf,false);
+        QCOMPARE(http.openConnectionToString(url,"pair","fixture=one",3000),QString("ok"));
+        QCOMPARE(requests,1);
+        http.setServerCert(QSslCertificate(IdentityManager::get()->getCertificate()));
+        QVERIFY_EXCEPTION_THROWN(http.openConnectionToString(url,"pair","fixture=two",3000),
+                                 GfeHttpResponseException);
+        QTest::qWait(100);
+        QCOMPARE(requests,1);
     }
     void pairingCertificateWaitIsBoundedAgainstSilentLocalPeer() {
         HeldServer server;
@@ -2263,8 +2442,10 @@ private slots:
         QSignalSpy delivered(&pairing,&OmnuvPairing::delivered);
         // An overlay address: since BUYER-12 the login is sent to nothing else,
         // and the name is resolved first, so the request is asynchronous.
-        pairing.deliver("10.208.0.9","1234","test","10.0.0.1","test","fixture-only");
+        pairing.deliver("10.208.0.9","1234","test","10.0.0.1","test","fixture-only","10.208.0.9");
         QTRY_COMPARE(net.calls.size(),1);
+        QCOMPARE(net.calls[0]->request().attribute(QNetworkRequest::RedirectPolicyAttribute).toInt(),
+                 int(QNetworkRequest::ManualRedirectPolicy));
         net.calls[0]->complete(200,R"({"pairings":[]})");
         QTRY_COMPARE(net.calls.size(),2);
         net.calls[1]->complete(200,R"({"pairings":[{"id":"0123456789abcdef0123456789abcdef","address":"10.0.0.1"}]})");
@@ -2272,7 +2453,7 @@ private slots:
         QCOMPARE(net.calls[2]->operation(),QNetworkAccessManager::PostOperation);
         net.calls[2]->complete(200,R"({"status":true})");
         QCOMPARE(delivered.count(),1);
-        pairing.deliver("10.208.0.9","5678","test","10.0.0.1","test","fixture-only");
+        pairing.deliver("10.208.0.9","5678","test","10.0.0.1","test","fixture-only","10.208.0.9");
         QTRY_COMPARE(net.calls.size(),4);
         net.calls[3]->complete(200,R"({"pairings":[]})");
         pairing.cancel(); QTest::qWait(600); QCOMPARE(net.calls.size(),4);
@@ -2281,12 +2462,12 @@ private slots:
         ControlledNetwork net; OmnuvPairing pairing(&net);
         QSignalSpy delivered(&pairing,&OmnuvPairing::delivered);
         QSignalSpy failed(&pairing,&OmnuvPairing::failed);
-        pairing.deliver("10.208.0.9","1234","test","","test","fixture-only");
+        pairing.deliver("10.208.0.9","1234","test","","test","fixture-only","10.208.0.9");
         QTRY_COMPARE(net.calls.size(),1);
         auto reply=net.calls[0]; pairing.cancel();
         QVERIFY(reply->aborted); QCOMPARE(delivered.count(),0); QCOMPARE(failed.count(),0);
         // And cancelled while the name is still resolving: nothing is ever sent.
-        pairing.deliver("10.208.0.9","1234","test","","test","fixture-only");
+        pairing.deliver("10.208.0.9","1234","test","","test","fixture-only","10.208.0.9");
         pairing.cancel(); QTest::qWait(200);
         QCOMPARE(net.calls.size(),1);
     }
@@ -2323,6 +2504,21 @@ private slots:
         s.poll(); QTRY_COMPARE(server.count("/v1/auth/device/token"),2);
         server.answer(server.find("/v1/auth/device/token",server.find("/v1/auth/device/token")+1),200,R"({"token":"collected-after-a-503"})");
         QTRY_VERIFY(s.signedIn());
+    }
+    void pendingPollExpiresEvenIfTheNextRequestNeverFinishes() {
+        HeldServer server; qputenv("OMNUV_FIXTURE_URL",server.url()); OmnuvSession s;
+        s.signOut(); s.signIn();
+        QTRY_VERIFY(server.find("/v1/auth/device")>=0);
+        server.answer(server.find("/v1/auth/device"),200,
+                      R"({"device_code":"test","user_code":"TEST","interval":2147483647,"expires_in":1})");
+        QTRY_VERIFY(!s.userCode().isEmpty());
+        s.poll(); QTRY_COMPARE(server.count("/v1/auth/device/token"),1);
+        server.answer(server.find("/v1/auth/device/token"),202,"{}");
+        QTRY_VERIFY(!s.m_pollPending);
+        s.poll(); QTRY_COMPARE(server.count("/v1/auth/device/token"),2);
+        QTRY_VERIFY(s.userCode().isEmpty());
+        QVERIFY(!s.m_pollTimer.isActive()); QVERIFY(!s.m_pollPending);
+        QVERIFY(s.status().contains("expired"));
     }
     void aCodePastItsTimeStopsWaiting() {
         HeldServer server; qputenv("OMNUV_FIXTURE_URL",server.url()); OmnuvSession s;
@@ -2413,7 +2609,7 @@ private slots:
         ControlledNetwork net; OmnuvPairing pairing(&net);
         QSignalSpy failed(&pairing,&OmnuvPairing::failed);
         // Resolves, and resolves to loopback — off the overlay.
-        pairing.deliver("localhost","1234","test-client","10.208.0.9","sunshine","admin-secret");
+        pairing.deliver("localhost","1234","test-client","10.208.0.9","sunshine","admin-secret","10.208.0.9");
         QTRY_COMPARE_WITH_TIMEOUT(failed.count(),1,5000);
         QVERIFY(failed.first().at(0).toString().contains("private network"));
         QTest::qWait(100);

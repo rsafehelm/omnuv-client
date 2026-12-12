@@ -256,9 +256,16 @@ EDITED='^(app/backend/(nvpairingmanager|computermanager).(cpp|h)|app/gui/main.qm
 # selects its per-user path there so the two writers cannot disagree.
 EDITED="$EDITED|^app/path\.cpp$"
 
+# GameStream request queries include pairing secrets and stream keys.
+EDITED="$EDITED|^app/backend/nvhttp\.cpp$"
+# Stop before using failed ID generation, key encoding or certificate signing.
+EDITED="$EDITED|^app/backend/identitymanager\.cpp$"
+
 # Audit reports have no upstream source counterpart. Allow only the report
 # filename under a timestamped fix run, so the rest of the budget still holds.
 ADDED="$ADDED|^review/fix-[0-9]{8}-[0-9]{4}-client/report\.md$"
+# The four-repository PQC audit shares a named run instead of a time.
+ADDED="$ADDED|^review/fix-20261212-pqc-client/report\.md$"
 
 base=$(git merge-base HEAD upstream/master)
 echo "base: $base"

@@ -337,6 +337,7 @@ public:
     // could be started, which the view turns into a command to copy rather
     // than into an error — a person with no terminal installed is not stuck,
     // they just have to paste one line.
+    Q_INVOKABLE QString sshCommand(const QString& host, const QString& user) const;
     Q_INVOKABLE bool openTerminal(const QString& host, const QString& user);
     static bool launchTerminal(const QString& target, const QString& alias);
 

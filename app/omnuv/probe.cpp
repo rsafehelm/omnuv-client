@@ -1,4 +1,5 @@
 #include "probe.h"
+#include "coretls.h"
 
 #include <QNetworkInformation>
 #include <QNetworkReply>
@@ -76,6 +77,7 @@ void OmnuvProbe::setCoreUrl(const QString& url)
         return;
     }
     m_coreUrl = url;
+    ++m_sequence;
 
     // The old reading was about a different deployment. Keeping it would be a
     // claim about somewhere nobody asked about.
@@ -111,11 +113,15 @@ void OmnuvProbe::check()
     // `OmnuvSession::request()`, which sets a bearer token on demand. This
     // request has no branch that could ever carry one.
     QNetworkRequest req{QUrl(m_coreUrl + QStringLiteral("/health"))};
+    omnuv::configureCoreTls(req);
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     req.setTransferTimeout(kHealthTimeout);
 
+    const auto sequence = ++m_sequence;
     QNetworkReply* reply = m_net.get(req);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, sequence]() {
         reply->deleteLater();
+        if (sequence != m_sequence) return;
 
         const int status =
             reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();

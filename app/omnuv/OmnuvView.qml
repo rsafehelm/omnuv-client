@@ -443,8 +443,11 @@ Item {
     function openTerminalFor(row) {
         var host = Omnuv.machines.hostAt(row)
         var user = Omnuv.machines.userAt(row)
-        if (!Omnuv.openTerminal(host, user))
-            message.show(qsTr("No terminal could be started. Connect with:\n\nssh %1@%2").arg(user).arg(host))
+        if (!Omnuv.openTerminal(host, user)) {
+            var command = Omnuv.sshCommand(host, user)
+            message.show(command === "" ? qsTr("Check this machine's private address and try again.")
+                                        : qsTr("No terminal could be started. Connect with:\n\n%1").arg(command))
+        }
     }
     function connectTo(row, choose) { connectTarget(Omnuv.connectionTarget(row), choose === true) }
     // When the attempt in progress began, so a second press can tell a
