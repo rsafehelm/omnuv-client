@@ -259,6 +259,8 @@ EDITED="$EDITED|^app/path\.cpp$"
 # Audit reports have no upstream source counterpart. Allow only the report
 # filename under a timestamped fix run, so the rest of the budget still holds.
 ADDED="$ADDED|^review/fix-[0-9]{8}-[0-9]{4}-client/report\.md$"
+# The four-repository PQC audit shares a named run instead of a time.
+ADDED="$ADDED|^review/fix-20261212-pqc-client/report\.md$"
 
 base=$(git merge-base HEAD upstream/master)
 echo "base: $base"
