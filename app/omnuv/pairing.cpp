@@ -129,6 +129,7 @@ QNetworkRequest OmnuvPairing::webRequest(const QString& host,
     url.setPath(QStringLiteral("/api/pin"));
 
     QNetworkRequest req(url);
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     req.setTransferTimeout(kRequestTimeoutMs);
 
@@ -202,6 +203,10 @@ void OmnuvPairing::deliver(const QString& host,
                            const QString& expectedAddress)
 {
     cancel();
+    if (expectedAddress.isEmpty()) {
+        giveUp(tr("This machine has no private address yet. Wait for it or pair by hand."));
+        return;
+    }
     m_scope = new QObject(this);
     // **Only to an address on the project network (BUYER-12).** The request
     // below accepts a self-signed certificate — the machine's own Sunshine
@@ -224,7 +229,7 @@ void OmnuvPairing::deliver(const QString& host,
     QHostInfo::lookupHost(host, m_scope, [this, scope, host, pin, clientName, fromAddress, user, password, expectedAddress](const QHostInfo& info) {
         if (!scope || scope != m_scope) return;
         const QString address = overlayAddress(info.addresses());
-        if (!address.isEmpty() && !expectedAddress.isEmpty() && address != expectedAddress) {
+        if (!address.isEmpty() && address != expectedAddress) {
             giveUp(QObject::tr("This machine's name still points at another machine on your network, so its login was not sent. "
                                "Wait a minute and try again."),
                    QObject::tr("%1 resolved to %2; this machine is %3").arg(host, address, expectedAddress));

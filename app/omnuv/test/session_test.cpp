@@ -330,6 +330,15 @@ private slots:
         QVERIFY(server.calls.last().path.startsWith("/unpair?"));
         QVERIFY(cert.isNull());
     }
+    void automaticPinRequiresCoresMatchingAddress() {
+        ControlledNetwork net; OmnuvPairing pairing(&net);
+        QSignalSpy failed(&pairing,&OmnuvPairing::failed);
+        for (const auto& address : {"", "10.208.0.8"}) {
+            pairing.deliver("10.208.0.9","1234","test","","test","fixture-only",address);
+            QTRY_VERIFY(!failed.isEmpty() || !net.calls.isEmpty());
+            QVERIFY(net.calls.isEmpty()); failed.clear();
+        }
+    }
     void pairingCertificateWaitIsBoundedAgainstSilentLocalPeer() {
         HeldServer server;
         NvComputer computer{};
@@ -2325,8 +2334,10 @@ private slots:
         QSignalSpy delivered(&pairing,&OmnuvPairing::delivered);
         // An overlay address: since BUYER-12 the login is sent to nothing else,
         // and the name is resolved first, so the request is asynchronous.
-        pairing.deliver("10.208.0.9","1234","test","10.0.0.1","test","fixture-only");
+        pairing.deliver("10.208.0.9","1234","test","10.0.0.1","test","fixture-only","10.208.0.9");
         QTRY_COMPARE(net.calls.size(),1);
+        QCOMPARE(net.calls[0]->request().attribute(QNetworkRequest::RedirectPolicyAttribute).toInt(),
+                 int(QNetworkRequest::ManualRedirectPolicy));
         net.calls[0]->complete(200,R"({"pairings":[]})");
         QTRY_COMPARE(net.calls.size(),2);
         net.calls[1]->complete(200,R"({"pairings":[{"id":"0123456789abcdef0123456789abcdef","address":"10.0.0.1"}]})");
@@ -2334,7 +2345,7 @@ private slots:
         QCOMPARE(net.calls[2]->operation(),QNetworkAccessManager::PostOperation);
         net.calls[2]->complete(200,R"({"status":true})");
         QCOMPARE(delivered.count(),1);
-        pairing.deliver("10.208.0.9","5678","test","10.0.0.1","test","fixture-only");
+        pairing.deliver("10.208.0.9","5678","test","10.0.0.1","test","fixture-only","10.208.0.9");
         QTRY_COMPARE(net.calls.size(),4);
         net.calls[3]->complete(200,R"({"pairings":[]})");
         pairing.cancel(); QTest::qWait(600); QCOMPARE(net.calls.size(),4);
@@ -2343,12 +2354,12 @@ private slots:
         ControlledNetwork net; OmnuvPairing pairing(&net);
         QSignalSpy delivered(&pairing,&OmnuvPairing::delivered);
         QSignalSpy failed(&pairing,&OmnuvPairing::failed);
-        pairing.deliver("10.208.0.9","1234","test","","test","fixture-only");
+        pairing.deliver("10.208.0.9","1234","test","","test","fixture-only","10.208.0.9");
         QTRY_COMPARE(net.calls.size(),1);
         auto reply=net.calls[0]; pairing.cancel();
         QVERIFY(reply->aborted); QCOMPARE(delivered.count(),0); QCOMPARE(failed.count(),0);
         // And cancelled while the name is still resolving: nothing is ever sent.
-        pairing.deliver("10.208.0.9","1234","test","","test","fixture-only");
+        pairing.deliver("10.208.0.9","1234","test","","test","fixture-only","10.208.0.9");
         pairing.cancel(); QTest::qWait(200);
         QCOMPARE(net.calls.size(),1);
     }
@@ -2490,7 +2501,7 @@ private slots:
         ControlledNetwork net; OmnuvPairing pairing(&net);
         QSignalSpy failed(&pairing,&OmnuvPairing::failed);
         // Resolves, and resolves to loopback — off the overlay.
-        pairing.deliver("localhost","1234","test-client","10.208.0.9","sunshine","admin-secret");
+        pairing.deliver("localhost","1234","test-client","10.208.0.9","sunshine","admin-secret","10.208.0.9");
         QTRY_COMPARE_WITH_TIMEOUT(failed.count(),1,5000);
         QVERIFY(failed.first().at(0).toString().contains("private network"));
         QTest::qWait(100);
