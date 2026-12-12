@@ -50,10 +50,12 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(code); self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("content-length", 0)))
+        request = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))))
         if self.path == "/v1/auth/device":
-            return self.reply(200, {"device_code": "d", "user_code": "ABCD-1234",
-                                    "verification_uri": "http://127.0.0.1/connect", "interval": 1, "expires_in": 30})
+            return self.reply(200, {"device_code": "poll-fixture", "user_code": "ABCD-1234",
+                                    "verification_uri": "http://127.0.0.1/connect", "interval": 1, "expires_in": 2 if mode == "pending" else 30})
+        assert request == {"device_code": "poll-fixture"}
+        if mode == "pending": return self.reply(202, {})
         polls[0] += 1
         if mode == "refused":
             return self.reply(400, {"error": "that code has already been used"})
@@ -68,6 +70,19 @@ PY
     for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$work/port" ] && break; sleep 0.2; done
 }
 stop() { kill "$(cat "$work/pid")" 2>/dev/null; rm -f "$work/port"; }
+
+cat > "$work/bin/curl" <<'SH'
+#!/bin/sh
+case "$*" in *poll-fixture*) touch "$LEAKED" ;; esac
+exec "$CURL" "$@"
+SH
+serve pending
+LEAKED="$work/leaked" CURL="$(command -v curl)" HOME="$work/home3" PATH="$work/bin:$PATH" \
+    timeout 6 sh "$script" sign-in "http://127.0.0.1:$(cat "$work/port")" > "$work/out" 2>&1; st=$?
+if [ $st -eq 1 ] && grep -q expired "$work/out" && [ ! -e "$work/leaked" ]; then
+    echo "ok    pending expires and the device code stays off argv"
+else echo "FAIL  pending sign-in or device code on argv (exit $st)"; fails=$((fails+1)); fi
+stop
 
 serve passing
 HOME="$work/home" timeout 30 sh "$script" sign-in "http://127.0.0.1:$(cat "$work/port")" > "$work/out" 2>&1; st=$?

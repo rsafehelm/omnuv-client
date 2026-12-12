@@ -402,7 +402,8 @@ struct Pending {
     device_code: String,
     user_code: String,
     verification_uri: String,
-    interval: u64,
+    interval: u32,
+    expires_in: Option<u32>,
 }
 
 async fn login(core: &str) -> Result<()> {
@@ -427,8 +428,14 @@ async fn login(core: &str) -> Result<()> {
     print!("  Waiting");
     std::io::stdout().flush().ok();
 
+    let lifetime = std::time::Duration::from_secs(start.expires_in.unwrap_or(600).into());
+    tokio::time::timeout(lifetime, poll_login(&http, &core, &start)).await
+        .context("the code expired. Start sign-in again")?
+}
+
+async fn poll_login(http: &reqwest::Client, core: &str, start: &Pending) -> Result<()> {
     loop {
-        tokio::time::sleep(std::time::Duration::from_secs(start.interval.max(1))).await;
+        tokio::time::sleep(std::time::Duration::from_secs(start.interval.max(1).into())).await;
         let res = http
             .post(format!("{core}/v1/auth/device/token"))
             .json(&serde_json::json!({ "device_code": start.device_code }))
@@ -444,11 +451,11 @@ async fn login(core: &str) -> Result<()> {
             s if s.is_success() => {
                 let v: serde_json::Value = res.json().await?;
                 let token = v["token"].as_str().context("no token in the reply")?;
-                save_session(&core, token)?;
+                save_session(core, token)?;
                 println!("\n\n  Signed in. Take this access back any time in the console, under Network.");
                 return Ok(());
             }
-            _ => bail!("\n  refused or expired: {}", res.text().await.unwrap_or_default()),
+            status => bail!("\n  refused or expired ({status})"),
         }
     }
 }
@@ -746,6 +753,7 @@ mod tests {
         let pending: Pending = serde_json::from_str(r#"{"device_code":"dc","user_code":"ABCD-EFGH",
             "verification_uri":"https://console.omnuv.com/device","interval":5,"expires_in":600}"#)
             .expect("the device-code start as Core writes it");
+        assert_eq!(pending.expires_in, Some(600));
         assert_eq!((pending.user_code.as_str(), pending.interval), ("ABCD-EFGH", 5));
     }
 

@@ -2343,6 +2343,21 @@ private slots:
         server.answer(server.find("/v1/auth/device/token",server.find("/v1/auth/device/token")+1),200,R"({"token":"collected-after-a-503"})");
         QTRY_VERIFY(s.signedIn());
     }
+    void pendingPollExpiresEvenIfTheNextRequestNeverFinishes() {
+        HeldServer server; qputenv("OMNUV_FIXTURE_URL",server.url()); OmnuvSession s;
+        s.signOut(); s.signIn();
+        QTRY_VERIFY(server.find("/v1/auth/device")>=0);
+        server.answer(server.find("/v1/auth/device"),200,
+                      R"({"device_code":"test","user_code":"TEST","interval":2147483647,"expires_in":1})");
+        QTRY_VERIFY(!s.userCode().isEmpty());
+        s.poll(); QTRY_COMPARE(server.count("/v1/auth/device/token"),1);
+        server.answer(server.find("/v1/auth/device/token"),202,"{}");
+        QTRY_VERIFY(!s.m_pollPending);
+        s.poll(); QTRY_COMPARE(server.count("/v1/auth/device/token"),2);
+        QTRY_VERIFY(s.userCode().isEmpty());
+        QVERIFY(!s.m_pollTimer.isActive()); QVERIFY(!s.m_pollPending);
+        QVERIFY(s.status().contains("expired"));
+    }
     void aCodePastItsTimeStopsWaiting() {
         HeldServer server; qputenv("OMNUV_FIXTURE_URL",server.url()); OmnuvSession s;
         s.signOut(); s.m_deviceCode="stale"; s.m_codeDeadline.setRemainingTime(0);

@@ -623,8 +623,14 @@ void OmnuvSession::signIn()
 
         // At the interval the server asked for, not one guessed here, and for
         // as long as the code lives.
-        m_codeDeadline.setRemainingTime(qint64(qMax(1, o[QStringLiteral("expires_in")].toInt(600))) * 1000);
-        m_pollTimer.setInterval(qMax(1, o[QStringLiteral("interval")].toInt(3)) * 1000);
+        const int lifetime = qBound(0, o[QStringLiteral("expires_in")].toInt(600), INT_MAX / 1000);
+        m_codeDeadline.setRemainingTime(qint64(lifetime) * 1000);
+        QTimer::singleShot(lifetime * 1000, Qt::PreciseTimer, this, [this, attempt]() {
+            if (attempt != m_authAttempt || m_deviceCode.isEmpty()) return;
+            clearPending();
+            setStatus(tr("The code expired. Try again."));
+        });
+        m_pollTimer.setInterval(qBound(1, o[QStringLiteral("interval")].toInt(3), INT_MAX / 1000) * 1000);
         m_pollTimer.start();
     });
 }
@@ -657,6 +663,10 @@ void OmnuvSession::poll()
 
         const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (code == 202) {
+            if (m_codeDeadline.hasExpired()) {
+                clearPending();
+                setStatus(tr("The code expired. Try again."));
+            }
             return;
         }
         if (code != 200) {

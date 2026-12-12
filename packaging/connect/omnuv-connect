@@ -417,8 +417,12 @@ sign_in() {
     uri=$(printf '%s' "$start" | sed -n 's/.*"verification_uri" *: *"\([^"]*\)".*/\1/p')
     interval=$(printf '%s' "$start" | sed -n 's/.*"interval" *: *\([0-9][0-9]*\).*/\1/p')
     expires=$(printf '%s' "$start" | sed -n 's/.*"expires_in" *: *\([0-9][0-9]*\).*/\1/p')
-    deadline=$(( $(date +%s) + ${expires:-600} ))
-    [ -n "$device" ] || die "$core did not start a sign-in: $start"
+    expires=${expires:-600}
+    interval=${interval:-5}
+    [ "$expires" -gt 0 ] && [ "$expires" -le 2147483647 ] || die "the code expired; start again"
+    [ "$interval" -gt 0 ] || interval=1
+    deadline=$(( $(date +%s) + expires ))
+    [ -n "$device" ] || die "$core did not start a sign-in"
     say ""
     say "  Open $uri and enter this code:"
     say ""
@@ -433,13 +437,20 @@ sign_in() {
     # was the token, and it was thrown away, so the second collect was refused
     # and every sign-in failed while leaving a live token nobody held.
     while :; do
-        sleep "${interval:-5}"
+        remaining=$(( deadline - $(date +%s) ))
+        [ "$remaining" -gt 0 ] || die "the code expired; start again"
+        [ "$interval" -lt "$remaining" ] || interval=$remaining
+        sleep "$interval"
+        remaining=$(( deadline - $(date +%s) ))
+        [ "$remaining" -gt 0 ] || die "the code expired; start again"
+        [ "$remaining" -lt 30 ] || remaining=30
         # **A failure in passing is not an answer (H20).** No answer, or a
         # 5xx, ended the sign-in — perhaps after it had been approved. It is
         # asked again until the code expires; only Core saying no ends it, in
         # Core's own words (H23).
-        reply=$(core_curl -sS -w '\n%{http_code}' -H 'content-type: application/json' \
-            -d "{\"device_code\":\"$device\"}" "$core/v1/auth/device/token" 2>/dev/null) \
+        reply=$(printf '{"device_code":"%s"}' "$device" | core_curl -sS --max-time "$remaining" \
+            -w '\n%{http_code}' -H 'content-type: application/json' --data-binary @- \
+            "$core/v1/auth/device/token" 2>/dev/null) \
             || reply="
 000"
         status=$(printf '%s' "$reply" | tail -n 1)
