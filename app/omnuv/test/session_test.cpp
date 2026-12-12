@@ -287,6 +287,29 @@ private slots:
         return QJsonDocument(QJsonObject{{"user_id","account-a"},{"email","buyer@example.test"},{"organization_name","Fixture"},
             {"organization_role","owner"},{"projects",projects}}).toJson();
     }
+    void gameStreamQueriesStayOutOfLogsAndErrors() {
+        HeldServer server;
+        NvHTTP http(NvAddress("127.0.0.1", server.serverPort()), server.serverPort(), {}, false);
+        QTimer timer;
+        connect(&timer,&QTimer::timeout,&server,[&]() {
+            if (!server.calls.isEmpty()) { timer.stop(); server.answer(0,404,""); }
+        });
+        timer.start(5);
+        static std::atomic_bool leaked;
+        leaked = false;
+        const auto previous = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& text) {
+            if (text.contains("fixture-secret")) leaked = true;
+        });
+        QString error;
+        try {
+            http.openConnectionToString(QUrl(QString::fromUtf8(server.url())), "pair",
+                                        "clientpairingsecret=fixture-secret", 2000);
+        } catch (const QtNetworkReplyException& e) { error = e.toQString(); }
+        qInstallMessageHandler(previous);
+        QVERIFY(!server.calls.isEmpty() && server.calls[0].path.contains("fixture-secret"));
+        QVERIFY(!leaked.load());
+        QVERIFY(!error.isEmpty() && !error.contains("fixture-secret"));
+    }
     void pairingCertificateWaitIsBoundedAgainstSilentLocalPeer() {
         HeldServer server;
         NvComputer computer{};

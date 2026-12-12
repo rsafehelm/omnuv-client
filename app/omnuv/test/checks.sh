@@ -256,6 +256,9 @@ EDITED='^(app/backend/(nvpairingmanager|computermanager).(cpp|h)|app/gui/main.qm
 # selects its per-user path there so the two writers cannot disagree.
 EDITED="$EDITED|^app/path\.cpp$"
 
+# GameStream request queries include pairing secrets and stream keys.
+EDITED="$EDITED|^app/backend/nvhttp\.cpp$"
+
 # Audit reports have no upstream source counterpart. Allow only the report
 # filename under a timestamped fix run, so the rest of the budget still holds.
 ADDED="$ADDED|^review/fix-[0-9]{8}-[0-9]{4}-client/report\.md$"

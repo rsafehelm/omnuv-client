@@ -92,8 +92,9 @@ static QTextStream s_LoggerStream(stderr);
 static QThreadPool s_LoggerThread;
 static QMutex s_SyncLoggerMutex;
 static bool s_SuppressVerboseOutput;
-static QRegularExpression k_RikeyRegex("&rikey=\\w+");
-static QRegularExpression k_RikeyIdRegex("&rikeyid=[\\d-]+");
+static const QRegularExpression k_StreamSecretRegex(
+    QStringLiteral("([?&](?:rikey|rikeyid|clientpairingsecret|clientchallenge|serverchallengeresp|salt|clientcert)=)[^&\\s\"]+"),
+    QRegularExpression::CaseInsensitiveOption);
 #ifdef LOG_TO_FILE
 // Max log file size of 10 MB
 static const uint64_t k_MaxLogSizeBytes = 10 * 1024 * 1024;
@@ -130,6 +131,9 @@ private:
 
 void logToLoggerStream(QString& message)
 {
+    // Redact before any sink, including the Windows debugger.
+    message.replace(k_StreamSecretRegex, QStringLiteral("\\1REDACTED"));
+
 #if defined(QT_DEBUG) && defined(Q_OS_WIN32)
     // Output log messages to a debugger if attached
     if (IsDebuggerPresent()) {
@@ -141,10 +145,6 @@ void logToLoggerStream(QString& message)
         }
     }
 #endif
-
-    // Strip session encryption keys and IVs from the logs
-    message.replace(k_RikeyRegex, "&rikey=REDACTED");
-    message.replace(k_RikeyIdRegex, "&rikeyid=REDACTED");
 
 #ifdef LOG_TO_FILE
     auto oldLogSize = s_LogBytesWritten.fetchAndAddRelaxed(message.size());
