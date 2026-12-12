@@ -472,6 +472,10 @@ async fn poll_login(http: &reqwest::Client, core: &str, start: &Pending) -> Resu
 
 // ---------- printing ----------
 
+fn timestamp(value: &str, length: usize) -> String {
+    value.get(..length).map_or_else(|| value.to_owned(), |prefix| prefix.replace('T', " "))
+}
+
 fn width(rows: &[String]) -> usize {
     rows.iter().map(|r| r.chars().count()).max().unwrap_or(0)
 }
@@ -578,7 +582,7 @@ async fn main() -> Result<()> {
                 None => "/v1/events?limit=25".to_string(),
             };
             for e in get::<Vec<Event>>(&s, &path).await? {
-                println!("  {}  {}", e.at[..19].replace('T', " "), e.summary);
+                println!("  {}  {}", timestamp(&e.at, 19), e.summary);
             }
             Ok(())
         }
@@ -594,7 +598,7 @@ async fn main() -> Result<()> {
                     "  waiting for {}\n    tried {} time(s), stops waiting {}",
                     r.waiting_on,
                     r.attempts,
-                    r.expires_at[..16].replace('T', " ")
+                    timestamp(&r.expires_at, 16)
                 );
             }
             println!("  Nothing is reserved or charged while a request waits.");
@@ -660,6 +664,14 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_and_non_ascii_timestamps_are_safe() {
+        assert_eq!(timestamp("TBD", 19), "TBD");
+        let truncated = "2026-09-24T01:0é";
+        assert_eq!(timestamp(truncated, 16), truncated);
+        assert_eq!(timestamp("2026-09-24T01:02:03Z", 16), "2026-09-24 01:02");
+    }
 
     #[test]
     fn credentials_stay_with_the_approved_origin() {
@@ -751,7 +763,7 @@ mod tests {
             "summary":"gpu-1 is now running","resource_type":"instance","resource_id":null,"detail":{}}]"#)
             .expect("/v1/events as Core writes it");
         // main prints the first 19 characters with the T replaced.
-        assert_eq!(events[0].at[..19].replace('T', " "), "2026-09-24 01:02:03");
+        assert_eq!(timestamp(&events[0].at, 19), "2026-09-24 01:02:03");
 
         let parked: Vec<Parked> = serde_json::from_str(r#"[{"id":"6f1c2d4e-0000-4000-8000-000000000003",
             "status":"WAITING","waiting_on":"a GPU","attempts":3,"last_reason":null,
