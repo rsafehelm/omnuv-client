@@ -1,3 +1,4 @@
+#include "../probe.h"
 #include <functional>
 #include "../omnuvsession.h"
 #include "../linkcli.h"
@@ -338,6 +339,21 @@ private slots:
             QTRY_VERIFY(!failed.isEmpty() || !net.calls.isEmpty());
             QVERIFY(net.calls.isEmpty()); failed.clear();
         }
+    }
+    void lateHealthRepliesCannotReplaceTheLatestReading() {
+        HeldServer oldCore, newCore; OmnuvProbe probe;
+        probe.setCoreUrl(QString::fromUtf8(oldCore.url())); probe.check();
+        QTRY_COMPARE(oldCore.count("/health"),1);
+        probe.setCoreUrl(QString::fromUtf8(newCore.url())); probe.check();
+        QTRY_COMPARE(newCore.count("/health"),1);
+        probe.check(); QTRY_COMPARE(newCore.count("/health"),2);
+        newCore.answer(1,200,"{}");
+        QTRY_COMPARE(probe.core(),omnuv::Reading::Pass);
+        const auto at = probe.takenAt();
+        newCore.answer(0,503,"{}"); oldCore.answer(0,503,"{}");
+        QTest::qWait(150);
+        QCOMPARE(probe.core(),omnuv::Reading::Pass);
+        QCOMPARE(probe.takenAt(),at);
     }
     void pairingCertificateWaitIsBoundedAgainstSilentLocalPeer() {
         HeldServer server;
