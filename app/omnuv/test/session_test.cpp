@@ -310,6 +310,26 @@ private slots:
         QVERIFY(!leaked.load());
         QVERIFY(!error.isEmpty() && !error.contains("fixture-secret"));
     }
+    void aPairingHashWithoutTheChallengeCannotAdvance() {
+        HeldServer server;
+        NvComputer computer{};
+        computer.activeAddress=NvAddress("127.0.0.1",server.serverPort());
+        computer.activeHttpsPort=server.serverPort(); computer.isNvidiaServerSoftware=false;
+        NvPairingManager pairing(&computer); QSslCertificate cert;
+        QTimer timer; int answered=0;
+        connect(&timer,&QTimer::timeout,&server,[&]() {
+            if (answered >= server.calls.size()) return;
+            QByteArray xml = "<root status_code=\"200\"><paired>1</paired>";
+            if (answered == 0) xml += "<plaincert>" + IdentityManager::get()->getCertificate().toHex() + "</plaincert>";
+            if (answered == 1) xml += "<challengeresponse>" + QByteArray(64,'0') + "</challengeresponse>";
+            server.answer(answered++,200,xml+"</root>");
+        });
+        timer.start(5);
+        QCOMPARE(pairing.pair("7.0.0.0","1234",cert,2000),NvPairingManager::FAILED);
+        QCOMPARE(server.calls.size(),3);
+        QVERIFY(server.calls.last().path.startsWith("/unpair?"));
+        QVERIFY(cert.isNull());
+    }
     void pairingCertificateWaitIsBoundedAgainstSilentLocalPeer() {
         HeldServer server;
         NvComputer computer{};
