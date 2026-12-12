@@ -18,13 +18,15 @@
 #     budget     the change budget against upstream, and the invariants that
 #                rode with it: stdout's writers, icons, the segue, the stream
 #                mark, the tray. Greps, two small C++ programs, a node test
+#     deps       the setup scripts against the four Moonlight release archives
 #     handlers   the omnuv:// link handlers under sh, then under pwsh
 #     tunnel     go test, go vet of the Windows and macOS builds, and the
 #                machine-mode install script under pwsh
 #     terminal   cargo test of the marketplace CLI
 #
 # Stops at the first failure and names the step. Needs git, python3, g++,
-# node, cargo and docker; the budget fetches upstream's master. In omnuv,
+# node, cargo and docker. The budget fetches upstream's master, and deps
+# caches the release archives on the first run. In omnuv,
 # `deployment/onv check` runs this as its `client` stage.
 set -euo pipefail
 
@@ -40,28 +42,29 @@ finish() {
 trap finish EXIT
 step() { current="$1"; echo "== $1"; }
 
-sections="${1:-budget,handlers,tunnel,terminal}"
+sections="${1:-budget,deps,handlers,tunnel,terminal}"
 for s in ${sections//,/ }; do
-    case "$s" in budget | handlers | tunnel | terminal) ;; *) echo "checks: unknown section $s" >&2; exit 2 ;; esac
+    case "$s" in budget | deps | handlers | tunnel | terminal) ;; *) echo "checks: unknown section $s" >&2; exit 2 ;; esac
 done
 want() { case ",$sections," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 
 # Pinned. The workstation's own user owns whatever a test writes.
 PWSH_IMAGE=mcr.microsoft.com/powershell:7.5-ubuntu-24.04
+PWSH_TEST_IMAGE=onv-client-pwsh:7.5
 GO_IMAGE=golang:1.26
 # The enrol test starts a stand-in Core in python3, which the PowerShell image
 # does not carry and the runner did. Layered on once; Docker's cache answers
 # every later run.
 pwsh_ready=""
-pwsh_file() {
+pwsh_container() {
     if [ -z "$pwsh_ready" ]; then
         printf 'FROM %s\nRUN apt-get -qq update && DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends python3 >/dev/null && rm -rf /var/lib/apt/lists/*\n' \
-            "$PWSH_IMAGE" | docker build -q -t onv-client-pwsh:7.5 - > /dev/null
+            "$PWSH_IMAGE" | docker build --network host -q -t "$PWSH_TEST_IMAGE" - > /dev/null
         pwsh_ready=1
     fi
-    docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/w" -w /w \
-        onv-client-pwsh:7.5 pwsh -NoProfile -File "$1"
+    docker run --rm --network host -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/w" -w /w "$@"
 }
+pwsh_file() { pwsh_container "$PWSH_TEST_IMAGE" pwsh -NoProfile -File "$1"; }
 # The tree read-only: go writes only to its caches, which outlive the run.
 go_run() {
     docker run --rm -v "$PWD/tunnel:/w:ro" -v omnuv_go_mod:/go/pkg/mod \
@@ -260,6 +263,8 @@ EDITED="$EDITED|^app/path\.cpp$"
 EDITED="$EDITED|^app/backend/nvhttp\.cpp$"
 # Stop before using failed ID generation, key encoding or certificate signing.
 EDITED="$EDITED|^app/backend/identitymanager\.cpp$"
+# Both upstream downloaders must verify the release bytes before unpacking.
+EDITED="$EDITED|^setup-deps\.(py|ps1)$"
 
 # Audit reports have no upstream source counterpart. Allow only the report
 # filename under a timestamped fix run, so the rest of the budget still holds.
@@ -1100,6 +1105,14 @@ for l in OFL-InstrumentSans.txt OFL-JetBrainsMono.txt; do
 done
 echo "three fonts, as pinned, with their licences"
 )
+fi
+
+if want deps; then
+step "Both setup scripts refuse changed Moonlight archives before extraction"
+# Cache 124 MB once. The test replays the originals and altered copies.
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/omnuv-client/moonlight-qt-deps/v15"
+mkdir -p "$cache"
+pwsh_container -v "$cache:/v15" "$PWSH_TEST_IMAGE" python3 app/omnuv/test/setup_deps_test.py
 fi
 
 if want handlers; then
