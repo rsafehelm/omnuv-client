@@ -30,7 +30,7 @@ core_curl() {
         options=$(curl -q --help all)
         case "$options" in
             *--curves*--tls13-ciphers*)
-                set -- --curves '*MLKEM1024:*MLKEM768:X25519:P-256:P-384:P-521:X448:ffdhe2048:ffdhe3072:ffdhe4096:ffdhe6144:ffdhe8192' \
+                set -- --curves '*X25519MLKEM768:MLKEM1024:MLKEM768:*X25519:P-256:P-384:P-521:X448:ffdhe2048:ffdhe3072:ffdhe4096:ffdhe6144:ffdhe8192' \
                     --tls13-ciphers 'TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256' \
                     --ciphers 'ECDHE+AESGCM:ECDHE+CHACHA20:DHE+AESGCM:DHE+CHACHA20:!AES128:!DSS' "$@"
                 # Earlier curl versions use OpenSSL 3.5's ML-DSA-first default.

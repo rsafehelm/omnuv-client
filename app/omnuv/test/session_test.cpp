@@ -198,7 +198,7 @@ class OmnuvSessionTest : public QObject {
         *ended=s.coreUrl();
     }
 private slots:
-    void coreTlsOffersOnlyStandaloneKemsBeforeClassicalGroups() {
+    void coreTlsOffersTheHybridThenStandaloneKemsBeforeClassicalGroups() {
         if (QSslSocket::activeBackend() != "openssl" || QSslSocket::sslLibraryVersionNumber() < 0x30500000L)
             QSKIP("Requires the OpenSSL 3.5 backend");
         HeldServer server;
@@ -208,8 +208,9 @@ private slots:
         const auto tls = request.sslConfiguration();
         const auto options = tls.backendConfiguration();
         const auto groups = options.value("Groups").toByteArray();
-        QVERIFY(groups.startsWith("*MLKEM1024:*MLKEM768:X25519:"));
-        QCOMPARE(groups.count("MLKEM"), 2);
+        QVERIFY(groups.startsWith("*X25519MLKEM768:MLKEM1024:MLKEM768:*X25519:"));
+        QCOMPARE(groups.count("MLKEM"), 3);
+        QCOMPARE(groups.count("*"), 2);
         QVERIFY(options.value("SignatureAlgorithms").toByteArray().startsWith("mldsa65:"));
         QCOMPARE(options.value("Ciphersuites").toByteArray(),
                  QByteArray("TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256"));

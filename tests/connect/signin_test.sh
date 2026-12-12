@@ -29,10 +29,10 @@ for backend in OpenSSL/3.5.5 LibreSSL/3.9.2; do
         echo "FAIL  verification failure retried"; fails=$((fails+1))
     fi
     if [ "$backend" = OpenSSL/3.5.5 ]; then
-        grep -Fq -- '--curves *MLKEM1024:*MLKEM768:X25519:' "$work/calls" &&
+        grep -Fq -- '--curves *X25519MLKEM768:MLKEM1024:MLKEM768:*X25519:' "$work/calls" &&
         grep -q -- '--sigalgs mldsa65:' "$work/calls" &&
         grep -q -- '--tls13-ciphers TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256 ' "$work/calls" &&
-        ! grep -Eq 'X25519MLKEM|AES_128' "$work/calls" ||
+        ! grep -Eq 'AES_128' "$work/calls" ||
             { echo "FAIL  wrong Core TLS offer"; fails=$((fails+1)); }
     elif grep -q -- '--curves' "$work/calls"; then
         echo "FAIL  unsupported ML-KEM flags"; fails=$((fails+1))

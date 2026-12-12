@@ -17,10 +17,13 @@ inline void configureCoreTls(QNetworkRequest& request)
     }
 
     auto tls = request.sslConfiguration();
-    // Send both standalone key shares. Deployed classical peers can still
-    // request their own share until the Core listener enforces PQC.
+    // The hybrid first, with its key share and X25519's, as browsers send
+    // them (the operator, 12 December 2026: "lets do hybrid"): the front door
+    // (Go) takes X25519MLKEM768 and never standalone ML-KEM, and a classical
+    // peer answers on X25519's share with no extra round trip. Standalone
+    // ML-KEM stays in the list, with no share, for a peer that has only it.
     tls.setBackendConfigurationOption("Groups", QByteArrayLiteral(
-        "*MLKEM1024:*MLKEM768:X25519:P-256:P-384:P-521:X448:"
+        "*X25519MLKEM768:MLKEM1024:MLKEM768:*X25519:P-256:P-384:P-521:X448:"
         "ffdhe2048:ffdhe3072:ffdhe4096:ffdhe6144:ffdhe8192"));
     tls.setBackendConfigurationOption("SignatureAlgorithms", QByteArrayLiteral(
         "mldsa65:mldsa87:mldsa44:ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:"

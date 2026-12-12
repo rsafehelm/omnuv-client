@@ -217,10 +217,11 @@ fn core_crypto() -> rustls::crypto::CryptoProvider {
     use rustls::pki_types::SignatureVerificationAlgorithm;
     use std::sync::OnceLock;
 
-    // The provider defaults include hybrids. Offer only standalone KEMs
-    // followed by the groups used by deployed, pre-PQC endpoints.
+    // The hybrid first (the operator, 12 December 2026: "lets do hybrid"):
+    // the front door's Go takes X25519MLKEM768 and never standalone ML-KEM.
+    // Standalone KEMs next, then the groups of deployed, pre-PQC endpoints.
     let mut provider = default_provider();
-    provider.kx_groups = vec![MLKEM1024, MLKEM768, X25519, SECP256R1, SECP384R1];
+    provider.kx_groups = vec![X25519MLKEM768, MLKEM1024, MLKEM768, X25519, SECP256R1, SECP384R1];
     provider.cipher_suites = vec![
         TLS13_AES_256_GCM_SHA384,
         TLS13_CHACHA20_POLY1305_SHA256,
@@ -724,11 +725,11 @@ mod tests {
     }
 
     #[test]
-    fn core_tls_prefers_standalone_kems_and_ml_dsa() {
+    fn core_tls_prefers_the_hybrid_then_standalone_kems_and_ml_dsa() {
         use rustls::{NamedGroup::*, SignatureScheme};
         let provider = core_crypto();
         let groups: Vec<_> = provider.kx_groups.iter().map(|g| g.name()).collect();
-        assert_eq!(groups, [MLKEM1024, MLKEM768, X25519, secp256r1, secp384r1]);
+        assert_eq!(groups, [X25519MLKEM768, MLKEM1024, MLKEM768, X25519, secp256r1, secp384r1]);
         let signatures = provider.signature_verification_algorithms.supported_schemes();
         assert_eq!(signatures[0], SignatureScheme::ML_DSA_65);
         assert!(signatures.contains(&SignatureScheme::ECDSA_NISTP256_SHA256));
@@ -736,7 +737,7 @@ mod tests {
             let name = format!("{:?}", suite.suite());
             assert!(name.contains("AES_256_GCM") || name.contains("CHACHA20_POLY1305"), "{name}");
         }
-        for kem in &provider.kx_groups[..2] {
+        for kem in &provider.kx_groups[..3] {
             let client = kem.start().unwrap();
             let server = kem.start_and_complete(client.pub_key()).unwrap();
             let secret = client.complete(&server.pub_key).unwrap();
