@@ -113,7 +113,14 @@ fn url(s: &Session, path: &str) -> Result<reqwest::Url> {
 /// Windows build wrote its bearer token into whatever directory it was run
 /// from and could not find it from any other.
 fn config_path_from(var: impl Fn(&str) -> Option<String>, windows: bool) -> Option<std::path::PathBuf> {
-    let set = |k: &str| var(k).filter(|v| !v.trim().is_empty());
+    let set = |k: &str| var(k).filter(|v| {
+        if windows {
+            matches!(v.as_bytes(), [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
+                || v.starts_with(r"\\")
+        } else {
+            v.starts_with('/')
+        }
+    });
     let base = if windows {
         set("APPDATA").map(std::path::PathBuf::from)
     } else {
@@ -180,22 +187,25 @@ fn save_session(core: &str, token: &str) -> Result<()> {
 /// %APPDATA%, whose ACL is that user's.
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write as _;
-    std::fs::create_dir_all(path.parent().context("a path with no directory")?)?;
+    let parent = path.parent().context("a path with no directory")?;
+    std::fs::create_dir_all(parent)?;
+    // A new inode prevents writing through an existing link or inheriting
+    // old permissions. Keep it on the same filesystem for atomic replacement.
+    let temp = parent.join(format!(".cli.{}.tmp", std::process::id()));
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt as _;
         options.mode(0o600);
     }
-    let mut file = options.open(path)?;
-    // A file that existed before keeps its old mode through open(); narrow it.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    let mut file = options.open(&temp)?;
+    let result = file.write_all(bytes);
+    drop(file);
+    if let Err(error) = result.and_then(|_| std::fs::rename(&temp, path)) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(error.into());
     }
-    file.write_all(bytes)?;
     Ok(())
 }
 
@@ -838,6 +848,10 @@ mod tests {
                    Some("C:/Users/a/AppData/Roaming/omnuv/cli.json"));
         assert_eq!(p(&[("HOME", "/home/a")], false).as_deref(), Some("/home/a/.config/omnuv/cli.json"));
         assert_eq!(p(&[("HOME", "/home/a"), ("XDG_CONFIG_HOME", "/cfg")], false).as_deref(), Some("/cfg/omnuv/cli.json"));
+        assert_eq!(p(&[("APPDATA", "relative")], true), None);
+        assert_eq!(p(&[("XDG_CONFIG_HOME", "."), ("HOME", "relative")], false), None);
+        assert_eq!(p(&[("HOME", "/home/a"), ("XDG_CONFIG_HOME", ".")], false).as_deref(),
+                   Some("/home/a/.config/omnuv/cli.json"));
         assert_eq!(p(&[], true), None, "Windows with no APPDATA fell back somewhere");
         assert_eq!(p(&[("HOME", " ")], false), None, "an empty HOME became the current directory");
     }
@@ -856,6 +870,13 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         write_private(&path, b"{}").unwrap();
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        let victim = dir.join("other");
+        std::fs::write(&victim, b"unchanged").unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&victim, &path).unwrap();
+        write_private(&path, b"{}").unwrap();
+        assert_eq!(std::fs::read(&victim).unwrap(), b"unchanged");
+        assert!(!path.is_symlink());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

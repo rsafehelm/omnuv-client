@@ -85,9 +85,17 @@ else echo "FAIL  pending sign-in or device code on argv (exit $st)"; fails=$((fa
 stop
 
 serve passing
+origin="http://127.0.0.1:$(cat "$work/port")"
+slot="$work/home/.config/omnuv/tokens/$(printf '%s' "$origin" | sha256sum | cut -c1-16)"
+mkdir -p "${slot%/*}"
+echo unrelated > "$work/other"
+ln -s "$work/other" "$slot"
 HOME="$work/home" timeout 30 sh "$script" sign-in "http://127.0.0.1:$(cat "$work/port")" > "$work/out" 2>&1; st=$?
 if [ $st -eq 0 ] && grep -q "still waiting" "$work/out" && grep -q "Signed in" "$work/out"; then echo "ok    a 503 in passing, then signed in"
 else echo "FAIL  a 503 in passing ended the sign-in (exit $st): $(tail -2 "$work/out")"; fails=$((fails+1)); fi
+if [ -L "$slot" ] || ! grep -qx unrelated "$work/other" || [ "$(stat -c %a "$slot")" != 600 ]; then
+    echo "FAIL  sign-in followed a link or left the token readable"; fails=$((fails+1))
+fi
 stop
 
 serve refused

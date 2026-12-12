@@ -405,6 +405,7 @@ sign_in() {
     [ -n "$core" ] || die "usage: omnuv-connect sign-in <https://core-address>"
     origin=$(origin_of "$core")
     [ -n "$origin" ] || die "sign-in needs an https:// Core origin or a loopback address"
+    case "${HOME:-}" in /*) ;; *) die "sign-in needs an absolute home directory" ;; esac
     core=$origin
     have curl || die "curl is required"
     start=$(core_curl -fsS -H 'content-type: application/json' \
@@ -474,7 +475,15 @@ sign_in() {
     umask 077
     slot=$(token_slot "$origin")
     mkdir -p "${slot%/*}"
-    printf '%s\n' "$token" > "$slot"
+    tmp=$(mktemp "$slot.XXXXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    printf '%s\n' "$token" > "$tmp"
+    # Replace even a symlink to a directory, without entering its target.
+    case "$(uname -s)" in
+        Darwin) mv -fh "$tmp" "$slot" ;;
+        *) mv -fT "$tmp" "$slot" ;;
+    esac
+    trap - EXIT
     say "Signed in. Take this access back any time in the console, under Network."
 }
 
