@@ -23,6 +23,9 @@
 #include <QNetworkReply>
 #include <QSslConfiguration>
 #include <QSslSocket>
+#include <QSslServer>
+#include <QProcess>
+#include <QScopeGuard>
 #include <QApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -399,6 +402,50 @@ Rectangle {
         QVERIFY(s.sshCommand(host,"ubuntu").isEmpty());
         s.machines()->replace({machine(qPrintable(id+" "),qPrintable(host))});
         QVERIFY(s.sshCommand(host,"ubuntu").isEmpty());
+    }
+    void aTrustedReplacementCannotBypassTheGameStreamPin() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto pem = dir.filePath("server.pem"), key = dir.filePath("fixture.key");
+        QProcess generate;
+        generate.start("openssl",{"req","-newkey","ec","-pkeyopt","ec_paramgen_curve:prime256v1",
+            "-x509","-nodes","-days","1","-subj","/CN=fixture","-addext","subjectAltName=IP:127.0.0.1",
+            "-keyout",key,"-out",pem});
+        QVERIFY(generate.waitForFinished(5000)); QCOMPARE(generate.exitCode(),0);
+        const auto leaf = QSslCertificate::fromPath(pem).value(0);
+        QVERIFY(!leaf.isNull());
+        QFile fixture(key); QVERIFY(fixture.open(QIODevice::ReadOnly));
+        auto tls = QSslConfiguration::defaultConfiguration();
+        tls.setLocalCertificate(leaf); tls.setPrivateKey(QSslKey(&fixture,QSsl::Ec));
+        QSslServer server; server.setSslConfiguration(tls);
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        int requests = 0;
+        connect(&server,&QTcpServer::pendingConnectionAvailable,&server,[&]() {
+            auto* client = server.nextPendingConnection();
+            if (!client) return;
+            auto respond = [&,client]() {
+                if (!client->canReadLine()) return;
+                ++requests; client->readAll();
+                client->write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+            };
+            connect(client,&QTcpSocket::readyRead,client,respond);
+            respond();
+        });
+
+        const auto saved = QSslConfiguration::defaultConfiguration();
+        const auto restore = qScopeGuard([&]() { QSslConfiguration::setDefaultConfiguration(saved); });
+        auto trusted = saved; trusted.addCaCertificate(leaf);
+        QSslConfiguration::setDefaultConfiguration(trusted);
+        const auto port = server.serverPort();
+        const auto url = QUrl(QString("https://127.0.0.1:%1").arg(port));
+        NvHTTP http(NvAddress("127.0.0.1",port),port,leaf,false);
+        QCOMPARE(http.openConnectionToString(url,"pair","fixture=one",3000),QString("ok"));
+        QCOMPARE(requests,1);
+        http.setServerCert(QSslCertificate(IdentityManager::get()->getCertificate()));
+        QVERIFY_EXCEPTION_THROWN(http.openConnectionToString(url,"pair","fixture=two",3000),
+                                 GfeHttpResponseException);
+        QTest::qWait(100);
+        QCOMPARE(requests,1);
     }
     void pairingCertificateWaitIsBoundedAgainstSilentLocalPeer() {
         HeldServer server;
