@@ -1,4 +1,5 @@
 #include "omnuvsession.h"
+#include "coretls.h"
 #include "machinemodel.h"
 #include "tray.h"
 #include "appearance.h"
@@ -557,6 +558,7 @@ QNetworkRequest OmnuvSession::request(const QString& path, bool authenticated) c
 QNetworkRequest OmnuvSession::requestAt(const QString& base, const QString& path, bool authenticated) const
 {
     QNetworkRequest req(QUrl(base + path));
+    omnuv::configureCoreTls(req);
     req.setTransferTimeout(15000);
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     // H2b: a redirect is an answer, not an instruction. Qt follows https to

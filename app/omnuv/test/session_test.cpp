@@ -20,6 +20,8 @@
 #include <QHostAddress>
 #include <cmath>
 #include <QNetworkReply>
+#include <QSslConfiguration>
+#include <QSslSocket>
 #include <QApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -192,6 +194,23 @@ class OmnuvSessionTest : public QObject {
         *ended=s.coreUrl();
     }
 private slots:
+    void coreTlsOffersOnlyStandaloneKemsBeforeClassicalGroups() {
+        if (QSslSocket::activeBackend() != "openssl" || QSslSocket::sslLibraryVersionNumber() < 0x30500000L)
+            QSKIP("Requires the OpenSSL 3.5 backend");
+        HeldServer server;
+        qputenv("OMNUV_FIXTURE_URL", server.url());
+        OmnuvSession s;
+        const auto request = s.requestAt("https://core.invalid", "/health", false);
+        const auto tls = request.sslConfiguration();
+        const auto options = tls.backendConfiguration();
+        const auto groups = options.value("Groups").toByteArray();
+        QVERIFY(groups.startsWith("*MLKEM1024:*MLKEM768:X25519:"));
+        QCOMPARE(groups.count("MLKEM"), 2);
+        QVERIFY(options.value("SignatureAlgorithms").toByteArray().startsWith("mldsa65:"));
+        QCOMPARE(options.value("Ciphersuites").toByteArray(),
+                 QByteArray("TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256"));
+        QVERIFY(tls.peerVerifyMode() != QSslSocket::VerifyNone);
+    }
     void installedLogsUseTheUserDataDirectory() {
         QTemporaryDir root;
         QVERIFY(root.isValid());

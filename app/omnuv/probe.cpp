@@ -1,4 +1,5 @@
 #include "probe.h"
+#include "coretls.h"
 
 #include <QNetworkInformation>
 #include <QNetworkReply>
@@ -111,6 +112,7 @@ void OmnuvProbe::check()
     // `OmnuvSession::request()`, which sets a bearer token on demand. This
     // request has no branch that could ever carry one.
     QNetworkRequest req{QUrl(m_coreUrl + QStringLiteral("/health"))};
+    omnuv::configureCoreTls(req);
     req.setTransferTimeout(kHealthTimeout);
 
     QNetworkReply* reply = m_net.get(req);

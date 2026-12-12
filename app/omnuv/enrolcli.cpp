@@ -1,4 +1,5 @@
 #include "enrolcli.h"
+#include "coretls.h"
 #include "omnuvsession.h"
 #include "tunnel.h"
 #include "credentials.h"
@@ -321,6 +322,7 @@ void OmnuvEnrol::start(const QStringList& args, QObject* parent)
         }
         auto* net = new QNetworkAccessManager(tunnel);
         QNetworkRequest request(QUrl(core + QStringLiteral("/v1/devices/key-info")));
+        omnuv::configureCoreTls(request);
         request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         request.setTransferTimeout(10000);
         auto* reply = net->post(request, QJsonDocument(QJsonObject{{"key", key}}).toJson(QJsonDocument::Compact));
