@@ -190,7 +190,10 @@ function Invoke-Link($Url) {
                 Die 'a link can no longer carry a network key. Open Omnuv, sign in and use Join this device, or in the console use "Get command" and run the command it shows.'
             }
             Confirm-LinkEnrol
-            & (Client-Path) enrol
+            # Windows PowerShell can launch a GUI program in the background
+            # when it ends the pipeline. Consume its stdout so we wait for
+            # this client and LASTEXITCODE belongs to this join.
+            & (Client-Path) enrol | Write-Output
             if ($LASTEXITCODE -ne 0) { Die 'the device did not join. Open Omnuv and sign in, then use Join this device.' }
         }
         'stream' {
@@ -258,7 +261,8 @@ switch ($Command.ToLower()) {
         # exits non-zero if the device did not end up on the network; both are
         # passed straight through rather than summarised, because its sentence
         # names the obstacle and a summary of ours would not.
-        $Key | & (Client-Path) enrol --key-stdin --management-url $ManagementUrl --core-url $CoreUrl
+        # Keep the GUI client upstream of a consumer, as in Invoke-Link.
+        $Key | & (Client-Path) enrol --key-stdin --management-url $ManagementUrl --core-url $CoreUrl | Write-Output
         if ($LASTEXITCODE -ne 0) { Die 'the device did not join. Check the key has not already been used.' }
         Say ''
         Say 'Connected. Your machines are reachable by name, for example:'

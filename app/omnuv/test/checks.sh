@@ -1148,6 +1148,9 @@ pwsh_file tests/connect/handle_test.ps1
 
 step "PowerShell enrol names where a key leads before spending it"
 pwsh_file tests/connect/enrol_test.ps1
+
+step "Both PowerShell joins wait for the GUI client and check its exit"
+pwsh_file tests/connect/enrol_wait_test.ps1
 fi
 
 if want tunnel; then
