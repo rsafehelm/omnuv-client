@@ -101,7 +101,7 @@ func answerFor(t *tunnel, who caller, line string) string {
 			return "err " + err.Error()
 		}
 		reply := answer(t, line)
-		read := fields[0] == "membership-v1" || fields[0] == "peers-v1" || (fields[0] == "portmap-v1" && len(fields) == 1)
+		read := fields[0] == "membership-v1" || fields[0] == "peers-v1" || fields[0] == "firewall-v1" || (fields[0] == "portmap-v1" && len(fields) == 1)
 		if strings.HasPrefix(reply, "ok") && !read {
 			if err := t.claim(who); err != nil {
 				log.Printf("onv-tunnel: could not record the tunnel's owner: %v", err)
@@ -156,6 +156,15 @@ func answer(t *tunnel, line string) string {
 			return "err " + err.Error()
 		}
 		return raw
+
+	case "firewall-v1":
+		// A read: what the daemon found in Windows Firewall at its start, and
+		// what still sends this machine's peers through a relay (firewall.go).
+		// The owner's, like peers-v1: it names this machine's rules.
+		if len(fields) != 1 {
+			return "err firewall-v1 takes nothing"
+		}
+		return firewallAnswer()
 
 	case "portmap-v1":
 		// A read with no argument; the owner's choice with one. Underlay

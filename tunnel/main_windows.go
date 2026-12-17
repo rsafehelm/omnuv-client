@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"log"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows/svc"
@@ -76,69 +79,72 @@ func (h handler) Execute(_ []string, r <-chan svc.ChangeRequest, s chan<- svc.St
 	return false, 0
 }
 
-// The rule's name, checked as well as created: a rule by this name pointing at
-// some other binary is a rule from a previous install location, and leaving it
-// would permit the wrong program while this one stays blocked.
-const firewallRule = "Omnuv private network"
-
 // ensureFirewallRule lets peers reach this daemon.
 //
 // **Why the tunnel needs one when the client already has one.** The installer
 // creates a firewall exception for `OmnuvClient.exe`, which streams — but ICE
-// is done by *this* process, and nothing anywhere creates a rule for it. With
-// all three profiles on, inbound UDP to the tunnel is dropped, every
-// connectivity check times out, and the peers fall back to a relay. Measured on
-// 16 September: a buyer's stream ran at 60 fps through a server in another
-// country while both machines sat in the same city.
+// is done by *this* process. With no rule for it and all three profiles on,
+// inbound UDP to the tunnel is dropped, every connectivity check times out,
+// and the peers fall back to a relay. Measured on 16 September: a buyer's
+// stream ran at 60 fps through a server in another country while both
+// machines sat in the same city.
 //
 // **Scoped by program, never by port.** The library picks its own port and may
 // pick a different one tomorrow; a rule naming the binary covers whatever it
-// binds, and needs no adjustment when it changes. A per-port rule is the shape
-// that would need maintaining, which is the shape to avoid.
+// binds, and needs no adjustment when it changes.
 //
-// **Asserted at every start rather than installed once.** This is the same
-// reasoning the provider agent follows for a machine's configuration: a rule
-// somebody removed, or an install that never made one, is repaired by the next
-// start instead of being discovered by a buyer whose stream is slow. It costs
-// two short commands.
+// **Held at every start, whole** (17 December 2026). The rule is made when
+// absent and made again when anything about it is off, a disabled one
+// included; block rules naming this program are removed, since a block wins
+// over an allow; and what this cannot change — a domain's block rule, "Block
+// all incoming connections", a policy that ignores local rules — is logged
+// and kept for `firewall-v1`, because a peer that relays for one of those
+// shows nothing wrong anywhere else (firewall.go, firewall.ps1).
 //
-// Never fatal. Creating a rule needs elevation, and this daemon is run by hand
-// on a lab rig as an ordinary user; a tunnel that refuses to start for want of
-// a firewall rule is worse than one that starts and says it could not.
+// Never fatal. Changing the firewall needs elevation, and this daemon is run by
+// hand on a lab rig as an ordinary user; a tunnel that refuses to start for want
+// of a firewall rule is worse than one that starts and says it could not.
 func ensureFirewallRule() {
 	exe, err := os.Executable()
 	if err != nil {
 		log.Printf("onv-tunnel: firewall: cannot find my own path: %v", err)
 		return
 	}
+	v := convergeFirewall(runFirewallScript, runNetsh, exe, time.Now())
+	lastFirewall.Store(&v)
+}
 
-	// `show rule` names the program only with `verbose`, and its exit status is
-	// 1 when no such rule exists — which is an answer, not a failure.
-	out, _ := exec.Command("netsh", "advfirewall", "firewall", "show", "rule",
-		"name="+firewallRule, "verbose").CombinedOutput()
-	if strings.Contains(strings.ToLower(string(out)), strings.ToLower(exe)) {
-		return
+// Windows' own copies, by path: the service runs as LocalSystem, and a program
+// found on PATH is whichever came first there.
+func systemProgram(rel string) string {
+	root := os.Getenv("SystemRoot")
+	if root == "" {
+		root = `C:\Windows`
 	}
+	return filepath.Join(root, rel)
+}
 
-	// A rule with our name but another program is stale; removing it first is
-	// what makes this converge rather than accumulate.
-	if strings.Contains(string(out), firewallRule) {
-		_ = exec.Command("netsh", "advfirewall", "firewall", "delete", "rule",
-			"name="+firewallRule).Run()
-		log.Printf("onv-tunnel: firewall: replaced a rule named %q that pointed elsewhere", firewallRule)
-	}
-
-	add, err := exec.Command("netsh", "advfirewall", "firewall", "add", "rule",
-		"name="+firewallRule, "dir=in", "action=allow",
-		"program="+exe, "enable=yes", "profile=any").CombinedOutput()
+// Bounded: a firewall that does not answer must not keep the tunnel from
+// joining. A minute is unmeasured; the script reads every rule's program
+// twice, which takes seconds on a machine with a few hundred rules.
+func runFirewallScript(script, exe string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, systemProgram(`System32\WindowsPowerShell\v1.0\powershell.exe`),
+		"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+		"-EncodedCommand", encodePowerShell(script))
+	cmd.Env = append(os.Environ(), "ONV_TUNNEL_EXE="+exe)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		// The message matters: "requires elevation" and "already exists" are
-		// different problems and only one of them is ours.
-		log.Printf("onv-tunnel: firewall: could not allow inbound to %s: %v: %s",
-			exe, err, strings.TrimSpace(string(add)))
-		return
+		return out, fmt.Errorf("%v: %s", err, truncate(strings.TrimSpace(stderr.String()), 300))
 	}
-	log.Printf("onv-tunnel: firewall: inbound allowed for %s", exe)
+	return out, nil
+}
+
+func runNetsh(args ...string) ([]byte, error) {
+	return exec.Command(systemProgram(`System32\netsh.exe`), args...).CombinedOutput()
 }
 
 func run(t *tunnel) error {

@@ -1168,6 +1168,12 @@ go_run 'GOOS=windows go vet ./... && GOOS=darwin go vet ./...'
 # Windows' alone, and the image build asserts them from its report.
 step "The machine-mode install script, under pwsh"
 pwsh_file tunnel/machine/install-machine_test.ps1
+
+# What the daemon does to Windows Firewall at every start (firewall.ps1),
+# against stand-in cmdlets: fixtures, not Windows. The installer rig proves
+# the real cmdlets (lab-windows-install.yml).
+step "The firewall script, under pwsh"
+pwsh_file tunnel/firewall_test.ps1
 fi
 
 if want terminal; then
